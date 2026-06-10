@@ -73,9 +73,10 @@
 
                 <p class="code-line">
                     <span class="code-label">MCP code:</span>
-                    <span id="code"></span>
+                    <span id="code" title="Click to copy"></span>
                 </p>
                 <p id="status" class="status"></p>
+                <p id="copyHint" class="copy-hint"></p>
             </aside>
             <section class="stage">
                 <canvas
@@ -152,17 +153,17 @@
                             <div class="btn-group" id="f-side">
                                 <button
                                     type="button"
-                                    class="seg-btn is-active"
-                                    data-value="deuce"
-                                >
-                                    Deuce
-                                </button>
-                                <button
-                                    type="button"
                                     class="seg-btn"
                                     data-value="ad"
                                 >
                                     Ad
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn is-active"
+                                    data-value="deuce"
+                                >
+                                    Deuce
                                 </button>
                             </div>
                         </div>

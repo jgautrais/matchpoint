@@ -40,6 +40,7 @@ async function boot() {
   setupExport();
   setupRallyForm(ctx);
   setupMenuToggle();
+  setupCodeReadout();
 
   // Custom fonts load async; canvas text metrics need them, so redraw once
   // they're ready (the first paint may use the fallback for a beat).
@@ -186,6 +187,41 @@ function setStatus(text) {
 // Show the MCP code of the rally currently on screen.
 function showCode() {
   document.getElementById("code").textContent = state.rally?.code ?? "";
+}
+
+// The code chip: single click copies it to the clipboard (with confirmation),
+// double click selects the whole string (the default would stop at "@"/"*").
+function setupCodeReadout() {
+  const el = document.getElementById("code");
+
+  el.addEventListener("click", async () => {
+    const code = state.rally?.code;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      flashCopyHint("MCP code copied to clipboard");
+    } catch {
+      flashCopyHint("Copy failed — double-click to select, then copy");
+    }
+  });
+
+  el.addEventListener("dblclick", () => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+}
+
+// Show a transient hint below the status, then fade it out after 3s.
+let copyHintTimer = null;
+function flashCopyHint(text) {
+  const el = document.getElementById("copyHint");
+  el.textContent = text;
+  el.classList.add("is-visible");
+  clearTimeout(copyHintTimer);
+  copyHintTimer = setTimeout(() => el.classList.remove("is-visible"), 3000);
 }
 
 // Scale the canvas for crisp output on high-DPI screens while keeping the

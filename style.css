@@ -507,18 +507,47 @@ body {
     color: var(--ink);
 }
 
-/* The MCP code of the rally currently on screen. */
+/* The MCP code of the rally currently on screen: a label above, then the code
+   as a full-width chip so a long code wraps cleanly inside one box. */
 .code-line {
     margin: 16px 0 0;
     font-family: var(--font-mono);
     font-size: 11px;
+}
+.code-label {
+    display: block;
+    margin-bottom: 6px;
     color: var(--muted);
+}
+/* The code chip. Click copies it; double-click selects the whole string
+   (handled in main.js, since a default double-click would stop at the
+   "@" / "*" markers). */
+#code {
+    display: block;
+    padding: 6px 8px;
+    background: #fff;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 4px;
     word-break: break-all;
+    cursor: pointer;
+}
+
+/* Transient copy confirmation — separate from the status line, fades out. */
+.copy-hint {
+    margin-top: 18px;
+    font-size: 11px;
+    color: var(--ink);
     min-height: 14px;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+.copy-hint.is-visible {
+    opacity: 1;
 }
 
 .status {
-    margin-top: 10px;
+    margin-top: 14px;
     font-size: 11px;
     color: var(--muted);
     min-height: 14px;
