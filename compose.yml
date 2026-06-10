@@ -1,0 +1,38 @@
+# Local development stack: reverse proxy + static app (live edit).
+# App: http://${DOMAIN:-matchpoint.localhost}
+# Traefik dashboard: http://localhost:8080
+#
+# The app is pure static content, so there is no DB and no build server.
+# The source is bind-mounted over the image content: edit a file, refresh.
+services:
+  traefik:
+    image: traefik:v3
+    container_name: matchpoint_traefik
+    command:
+      - --api.insecure=true
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --global.sendanonymoususage=false
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  matchpoint_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: release
+    container_name: matchpoint_app
+    restart: unless-stopped
+    # Live editing: the repo shadows the image-built content. Static files are
+    # served straight off disk, so a browser refresh is enough.
+    volumes:
+      - ./:/usr/share/nginx/html:ro
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.matchpoint_app.rule=Host(`${DOMAIN:-matchpoint.localhost}`)
+      - traefik.http.routers.matchpoint_app.entrypoints=web
+      - traefik.http.services.matchpoint_app.loadbalancer.server.port=80

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Match Point — tennis rally posters</title>
+        <meta
+            name="description"
+            content="Match Point turns real tennis match-winning rallies from the Match Charting Project into minimalist posters — pick a point, tune the design, export it."
+        />
+        <meta name="theme-color" content="#f4f2ec" />
+        <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+        <link
+            rel="preload"
+            href="fonts/SpaceGrotesk.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+        />
+        <link rel="stylesheet" href="style.css" />
+    </head>
+    <body>
+        <main class="app">
+            <aside class="sidebar">
+                <h1>MATCH POINT</h1>
+                <p class="tagline">
+                    Real match points — quarterfinals, semifinals and finals
+                    from the
+                    <a
+                        href="https://github.com/JeffSackmann/tennis_MatchChartingProject"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >Match Charting Project</a
+                    >
+                    — drawn as posters. Hit New rally !
+                </p>
+                <div id="controls" class="controls"></div>
+
+                <button id="customRally" class="btn-primary btn-secondary">
+                    Custom rally…
+                </button>
+
+                <details class="panel">
+                    <summary class="panel-title">Export</summary>
+                    <div class="panel-body">
+                        <div class="export-group" data-opt="format">
+                            <button class="seg-btn is-active" data-value="png">
+                                PNG
+                            </button>
+                            <button class="seg-btn" data-value="jpg">
+                                JPG
+                            </button>
+                        </div>
+                        <div
+                            class="export-group export-group--stack"
+                            data-opt="scale"
+                        >
+                            <button class="seg-btn is-active" data-value="2">
+                                1600 × 2400
+                            </button>
+                            <button class="seg-btn" data-value="3">
+                                2400 × 3600
+                            </button>
+                            <button class="seg-btn" data-value="4">
+                                3200 × 4800
+                            </button>
+                        </div>
+                        <button id="export" class="btn-primary">
+                            Download
+                        </button>
+                    </div>
+                </details>
+
+                <p class="code-line">
+                    <span class="code-label">MCP code:</span>
+                    <span id="code"></span>
+                </p>
+                <p id="status" class="status"></p>
+            </aside>
+            <section class="stage">
+                <canvas
+                    id="poster"
+                    role="img"
+                    aria-label="Tennis match-point rally drawn as a poster"
+                ></canvas>
+            </section>
+            <nav class="dock">
+                <button id="shuffle" class="btn-primary">New rally</button>
+                <button id="menuToggle" class="btn-primary btn-secondary">
+                    Menu
+                </button>
+            </nav>
+        </main>
+
+        <div id="mcpModal" class="modal" hidden>
+            <div
+                class="modal-card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="mcpModalTitle"
+            >
+                <button id="mcpClose" class="modal-close" aria-label="Close">
+                    ×
+                </button>
+                <h2 id="mcpModalTitle">Custom rally</h2>
+                <p>
+                    Draw a point from its Match Charting Project rally code —
+                    only the code is required.
+                    <a
+                        href="https://www.tennisabstract.com/blog/2015/09/23/the-match-charting-project-quick-start-guide/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >Notation reference ↗</a
+                    >
+                </p>
+
+                <form id="rallyForm" class="form">
+                    <label class="field">
+                        <span class="field-label">Rally code</span>
+                        <input
+                            id="f-code"
+                            class="field-input"
+                            type="text"
+                            placeholder="6f1b3f1b2f3*"
+                            autocomplete="off"
+                            required
+                        />
+                    </label>
+
+                    <div class="form-row">
+                        <div class="field">
+                            <span class="field-label">Server starts from</span>
+                            <div class="btn-group" id="f-server">
+                                <button
+                                    type="button"
+                                    class="seg-btn is-active"
+                                    data-value="0"
+                                >
+                                    Top
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    data-value="1"
+                                >
+                                    Bottom
+                                </button>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <span class="field-label">Serve side</span>
+                            <div class="btn-group" id="f-side">
+                                <button
+                                    type="button"
+                                    class="seg-btn is-active"
+                                    data-value="deuce"
+                                >
+                                    Deuce
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    data-value="ad"
+                                >
+                                    Ad
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <label class="field">
+                            <span class="field-label">Player A (top)</span>
+                            <input
+                                id="f-playerA"
+                                class="field-input"
+                                type="text"
+                                placeholder="Nadal"
+                                autocomplete="off"
+                            />
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Player B (bottom)</span>
+                            <input
+                                id="f-playerB"
+                                class="field-input"
+                                type="text"
+                                placeholder="Federer"
+                                autocomplete="off"
+                            />
+                        </label>
+                    </div>
+
+                    <label class="field">
+                        <span class="field-label">Title</span>
+                        <input
+                            id="f-title"
+                            class="field-input"
+                            type="text"
+                            placeholder="Match point"
+                            autocomplete="off"
+                        />
+                    </label>
+
+                    <label class="field">
+                        <span class="field-label">Tournament</span>
+                        <input
+                            id="f-tournament"
+                            class="field-input"
+                            type="text"
+                            placeholder="Roland Garros"
+                            autocomplete="off"
+                        />
+                    </label>
+
+                    <div class="form-row">
+                        <label class="field">
+                            <span class="field-label">Year</span>
+                            <input
+                                id="f-year"
+                                class="field-input"
+                                type="text"
+                                inputmode="numeric"
+                                placeholder="2022"
+                                autocomplete="off"
+                            />
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Round</span>
+                            <input
+                                id="f-round"
+                                class="field-input"
+                                type="text"
+                                placeholder="F"
+                                autocomplete="off"
+                            />
+                        </label>
+                    </div>
+
+                    <label class="field">
+                        <span class="field-label">Score</span>
+                        <input
+                            id="f-score"
+                            class="field-input"
+                            type="text"
+                            placeholder="5-4"
+                            autocomplete="off"
+                        />
+                    </label>
+
+                    <button type="submit" class="btn-primary">
+                        Draw rally
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <script type="module" src="src/main.js"></script>
+    </body>
+</html>

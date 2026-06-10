@@ -1,0 +1,18 @@
+# Keep the image to just the static site. Everything below must not end up in
+# /usr/share/nginx/html.
+.git
+.gitignore
+.gitattributes
+.forgejo
+.claude
+.DS_Store
+Dockerfile
+.dockerignore
+compose.yml
+compose.production.yml
+.env
+.env.example
+README.md
+
+# Match Charting Project exports — fetched locally, never served.
+data/charting-*.csv
