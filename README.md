@@ -1,4 +1,4 @@
-# Match Point — a visual program
+# Match Point
 
 A poster generator for tennis rallies. Every poster is the same function of a
 rally and a set of knobs: `(rally, params) → image`. The rallies are real
@@ -107,15 +107,15 @@ actually contains, aligned to the court's width.
 
 ## Files
 
-| File                         | Responsibility                                  |
-| ---------------------------- | ----------------------------------------------- |
-| `scripts/extract-rallies.mjs`| Build the curated `data/rallies.json` bundle    |
-| `src/dataLoader.js`          | MCP notation → rally; bundle + single-file load |
-| `src/rally.js`               | Rally data model + shot archetypes              |
-| `src/params.js`              | Declarative knobs, palettes, control schema     |
-| `src/render.js`              | The visual program: `(rally, params) → canvas`  |
-| `src/controls.js`            | Data-driven parameter panel                     |
-| `src/main.js`                | Wiring + state + PNG export                      |
+| File                          | Responsibility                                  |
+| ----------------------------- | ----------------------------------------------- |
+| `scripts/extract-rallies.mjs` | Build the curated `data/rallies.json` bundle    |
+| `src/dataLoader.js`           | MCP notation → rally; bundle + single-file load |
+| `src/rally.js`                | Rally data model + shot archetypes              |
+| `src/params.js`               | Declarative knobs, palettes, control schema     |
+| `src/render.js`               | The visual program: `(rally, params) → canvas`  |
+| `src/controls.js`             | Data-driven parameter panel                     |
+| `src/main.js`                 | Wiring + state + PNG export                     |
 
 ## Extending it
 
@@ -127,26 +127,6 @@ actually contains, aligned to the court's width.
 - **Different rallies:** tune the buckets and quotas in
   `scripts/extract-rallies.mjs`, then regenerate the bundle.
 
-## Deployment
+## Development
 
-Two compose files, one per environment:
-
-- `compose.yml` — local development (Traefik + static app, live edit).
-- `compose.production.yml` — production, mirrors the VPS. Deployed there as
-  `compose.yml` by CI. Served over HTTPS at
-  https://app.example.internal, **restricted to the WireGuard subnet**
-  (`10.0.0.0/24`) by a Traefik `vpn-only` middleware.
-
-CI is a Forgejo Actions workflow (`.ci/deploy.yml`). On push to
-`main` it:
-
-1. builds the image and pushes it to `registry.example.internal/jeg/matchpoint:latest`,
-2. copies `compose.production.yml` to the VPS as `compose.yml`,
-3. SSHes in as `deploy` and runs `docker compose pull && up -d`.
-
-The deploy is host-agnostic — the runner does not need to live on the same host
-as the app. Every endpoint (Forgejo, registry, deploy target, app) resolves to
-the WireGuard IP `10.0.0.1`, so the **runner host must be a WireGuard peer**.
-
-Required repository secrets: `REGISTRY_USER`, `REGISTRY_TOKEN`, `DEPLOY_HOST`,
-`DEPLOY_PORT`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
+Local development runs on `compose.yml` (Traefik + static app, live edit).
