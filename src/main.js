@@ -1,9 +1,18 @@
 // main.js wires the pieces together: it loads the curated rally bundle, owns
 // the mutable app state, and re-renders on any edit. "New rally" resamples the
-// bundle; the custom-rally form builds one from a typed MCP code. renderRally
-// stays deterministic.
+// bundle; the custom-rally form builds one from a typed MCP code.
+//
+// Rendering is a two-step pipeline: buildScene() produces a backend-agnostic
+// list of primitives, then a backend draws it. The on-screen poster is SVG
+// (crisp, scalable, selectable text); PNG/JPG export rasterizes the same scene
+// through the canvas backend (reliable font rendering), and .svg export just
+// serializes the SVG.
 
-import { renderRally } from "./render.js";
+import { buildScene } from "./scene.js";
+import { sceneToSvg } from "./backendSvg.js";
+import { paintToCanvas } from "./backendCanvas.js";
+import { embedFontFaces } from "./embedFonts.js";
+import { createMeasurer } from "./measureText.js";
 import { buildControls } from "./controls.js";
 import { buildDataset, createRally } from "./dataLoader.js";
 import { DEFAULT_PARAMS, CONTROL_SCHEMA } from "./params.js";
@@ -22,31 +31,36 @@ const state = {
   dataset: null,
 };
 
+// The container that holds the inline <svg> poster, and the shared text
+// measurer used for layout (player-name wrapping). Set once in boot().
+let poster = null;
+let measure = null;
+
 // The controls panel, kept so we can rebuild it when the palette auto-changes.
 let controlsPanel = null;
 
 // Export options, driven by the button groups in the Export section.
-// scale multiplies the logical poster size for higher-definition output.
+// scale multiplies the logical poster size for higher-definition raster output.
 const exportOpts = { format: "png", scale: 2 };
 
 async function boot() {
-  const canvas = document.getElementById("poster");
-  const ctx = setupHiDpi(canvas, POSTER);
+  poster = document.getElementById("poster");
+  measure = createMeasurer();
 
   controlsPanel = document.getElementById("controls");
-  buildControls(controlsPanel, CONTROL_SCHEMA, state.params, () => render(ctx));
+  buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw);
 
-  document.getElementById("shuffle").addEventListener("click", () => showNextRally(ctx));
+  document.getElementById("shuffle").addEventListener("click", showNextRally);
   setupExport();
-  setupRallyForm(ctx);
+  setupRallyForm();
   setupMenuToggle();
   setupCodeReadout();
 
-  // Custom fonts load async; canvas text metrics need them, so redraw once
-  // they're ready (the first paint may use the fallback for a beat).
-  if (document.fonts?.ready) document.fonts.ready.then(() => render(ctx));
+  // Custom fonts load async; text measurement (name wrapping) needs them, so
+  // redraw once they're ready — the first paint may wrap on the fallback face.
+  if (document.fonts?.ready) document.fonts.ready.then(draw);
 
-  await loadBundle(ctx);
+  await loadBundle();
 }
 
 // Mobile only: the Menu button slides the sidebar drawer in and out.
@@ -81,7 +95,7 @@ function activeValue(el) {
 
 // Custom-rally modal: open it from the "Custom rally" button, close on the ×,
 // the backdrop, or Escape. Submitting the form builds and draws the rally.
-function setupRallyForm(ctx) {
+function setupRallyForm() {
   const modal = document.getElementById("mcpModal");
   const close = () => (modal.hidden = true);
 
@@ -118,9 +132,9 @@ function setupRallyForm(ctx) {
           score: value("f-score"),
         },
       });
-      applySurfacePalette(ctx);
-      render(ctx);
-      animatePoster(ctx.canvas);
+      applySurfacePalette();
+      draw();
+      animatePoster();
       showCode();
       close();
       closeMenu(); // so the poster is visible right away on mobile
@@ -133,12 +147,12 @@ function setupRallyForm(ctx) {
 }
 
 // Fetch the curated bundle and show a first random rally from it.
-async function loadBundle(ctx) {
+async function loadBundle() {
   try {
     const response = await fetch(BUNDLE_URL);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     state.dataset = buildDataset(await response.json());
-    showNextRally(ctx);
+    showNextRally();
     setStatus(`${state.dataset.size} real rallies loaded — hit "New rally"`);
   } catch (err) {
     console.error("Failed to load rally bundle:", err);
@@ -147,37 +161,40 @@ async function loadBundle(ctx) {
 }
 
 // Draw the next random rally from the curated bundle.
-function showNextRally(ctx) {
+function showNextRally() {
   if (!state.dataset) return;
   state.rally = state.dataset.pick();
-  applySurfacePalette(ctx);
-  render(ctx);
-  animatePoster(ctx.canvas);
+  applySurfacePalette();
+  draw();
+  animatePoster();
   showCode();
   setStatus(`${state.dataset.size} rallies loaded`); // overwrite any prior message
 }
 
-// Replay a soft fade-in on the canvas — a gentle transition between rallies.
+// Replay a soft fade-in on the poster — a gentle transition between rallies.
 // Only on rally changes, not on every parameter edit.
-function animatePoster(canvas) {
-  canvas.classList.remove("poster-anim");
-  void canvas.offsetWidth; // force reflow so the animation restarts
-  canvas.classList.add("poster-anim");
+function animatePoster() {
+  poster.classList.remove("poster-anim");
+  void poster.offsetWidth; // force reflow so the animation restarts
+  poster.classList.add("poster-anim");
 }
 
 // Match the palette to the rally's court surface (clay/grass/hard), then
 // rebuild the panel so the palette select reflects the auto-change. No-op when
 // the surface is unknown or already selected.
-function applySurfacePalette(ctx) {
+function applySurfacePalette() {
   const surface = state.rally?.meta?.surface;
   if (!surface || !SURFACE_PALETTES.has(surface) || state.params.palette === surface) return;
   state.params.palette = surface;
-  if (controlsPanel) buildControls(controlsPanel, CONTROL_SCHEMA, state.params, () => render(ctx));
+  if (controlsPanel) buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw);
 }
 
-// A param edit only re-renders — the rally is fixed real data.
-function render(ctx) {
-  if (state.rally) renderRally(ctx, state.rally, state.params, POSTER);
+// Build the scene for the current rally + params and render it into the poster
+// container as inline SVG. A param edit only redraws — the rally is fixed data.
+function draw() {
+  if (!state.rally) return;
+  const scene = buildScene(state.rally, state.params, POSTER, measure);
+  poster.innerHTML = sceneToSvg(scene, POSTER);
 }
 
 function setStatus(text) {
@@ -224,18 +241,6 @@ function flashCopyHint(text) {
   copyHintTimer = setTimeout(() => el.classList.remove("is-visible"), 3000);
 }
 
-// Scale the canvas for crisp output on high-DPI screens while keeping the
-// drawing code in logical poster coordinates.
-function setupHiDpi(canvas, size) {
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = size.w * dpr;
-  canvas.height = size.h * dpr;
-  canvas.style.aspectRatio = `${size.w} / ${size.h}`;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(dpr, dpr);
-  return ctx;
-}
-
 // Wire the Export section: each button group sets one option (format / scale),
 // and the Download button renders + saves with the current choices.
 function setupExport() {
@@ -248,26 +253,44 @@ function setupExport() {
   document.getElementById("export").addEventListener("click", exportPoster);
 }
 
-// Render the current rally to an offscreen canvas at the chosen scale (so print
-// presets export at higher resolution) and download it as PNG or JPG.
-function exportPoster() {
+// Download the current rally. SVG is serialized straight from the scene; PNG/JPG
+// rasterize the same scene through the canvas backend at the chosen scale (so
+// print presets export at higher resolution).
+async function exportPoster() {
   if (!state.rally) return;
   const { format, scale } = exportOpts;
+  const scene = buildScene(state.rally, state.params, POSTER, measure);
+
+  if (format === "svg") {
+    // Embed the fonts so the standalone file keeps the exact word positions —
+    // they're measured from these fonts, so a fallback face would overlap them.
+    const fontDefs = await embedFontFaces();
+    const url = URL.createObjectURL(new Blob([sceneToSvg(scene, POSTER, fontDefs)], { type: "image/svg+xml" }));
+    triggerDownload(url, "svg", () => URL.revokeObjectURL(url));
+    return;
+  }
 
   const off = document.createElement("canvas");
   off.width = POSTER.w * scale;
   off.height = POSTER.h * scale;
   const ctx = off.getContext("2d");
   ctx.scale(scale, scale);
-  renderRally(ctx, state.rally, state.params, POSTER);
+  paintToCanvas(ctx, scene);
 
   const isJpg = format === "jpg";
+  triggerDownload(off.toDataURL(isJpg ? "image/jpeg" : "image/png", isJpg ? 0.92 : undefined), isJpg ? "jpg" : "png");
+}
+
+// Build the filename from the players and click a temporary <a> to download.
+function triggerDownload(href, ext, cleanup) {
   const m = state.rally.meta;
   const slug = m ? `${m.playerA}-${m.playerB}`.toLowerCase().replace(/[^a-z0-9]+/g, "-") : "poster";
   const link = document.createElement("a");
-  link.download = `match-point-${slug}.${isJpg ? "jpg" : "png"}`;
-  link.href = off.toDataURL(isJpg ? "image/jpeg" : "image/png", isJpg ? 0.92 : undefined);
+  link.download = `match-point-${slug}.${ext}`;
+  link.href = href;
   link.click();
+  // Defer cleanup: revoking the object URL too early can abort the download.
+  if (cleanup) setTimeout(cleanup, 1000);
 }
 
 boot();

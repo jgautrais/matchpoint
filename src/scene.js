@@ -1,9 +1,12 @@
-// render.js = the PROGRAM itself: a near-pure function
-//   renderRally(ctx, rally, params, size)
-// Same (rally, params, size) always draws the same poster. No globals,
-// no DOM, no randomness here — all variation comes from the inputs.
+// scene.js = the PROGRAM itself: a pure function
+//   buildScene(rally, params, size, measure) -> Scene (array of primitives)
+// Same (rally, params, size) always yields the same scene. No globals, no DOM,
+// no ctx, no randomness — all variation comes from the inputs. Backends
+// (backendCanvas, backendSvg) turn the scene into pixels or SVG; this file owns
+// ALL the layout, projection and typography math.
 
 import { PALETTES, SHOT_LEGEND } from "./params.js";
+import { font, rect, line, polygon, circle, text, group } from "./primitives.js";
 
 // Poster layout constants (fractions of the canvas). Gerstner-style margins.
 const MARGIN = 0.09;
@@ -48,16 +51,35 @@ const COURT_RATIO = SINGLES_WIDTH / COURT_LENGTH; // for shot projection
 const ALLEY_FRAC = (DOUBLES_WIDTH - SINGLES_WIDTH) / 2 / SINGLES_WIDTH; // alley / singles width
 const SERVICE_FRAC = (COURT_LENGTH / 2 - SERVICE_FROM_NET) / COURT_LENGTH; // service line from baseline
 
-export function renderRally(ctx, rally, params, size) {
+// Build the full scene for a rally. Returns a flat array of primitives in
+// logical poster coordinates (0..size.w by 0..size.h).
+export function buildScene(rally, params, size, measure) {
   const palette = PALETTES[params.palette] || PALETTES.clay;
   const court = computeCourtRect(size, params.showTypography);
+  const scene = [];
 
-  paintBackground(ctx, size, palette);
-  if (params.showCourt) drawCourt(ctx, court, palette);
-  drawShots(ctx, rally, params, court, palette);
-  if (params.showNumbers) drawShotNumbers(ctx, rally, court, size, palette);
-  if (params.showTypography) drawTypography(ctx, rally, size, palette);
-  if (params.showLegend) drawLegend(ctx, rally, size, court, params, palette);
+  scene.push(rect({ x: 0, y: 0, w: size.w, h: size.h, fill: palette.bg }));
+  if (params.showCourt) pushCourt(scene, court, palette);
+  pushShots(scene, rally, params, court, palette);
+  if (params.showNumbers) pushShotNumbers(scene, rally, court, size, palette, measure);
+  if (params.showTypography) pushTypography(scene, rally, size, palette, measure);
+  if (params.showLegend) pushLegend(scene, rally, size, court, params, palette, measure);
+
+  return scene;
+}
+
+// Emit a text primitive with its baseline resolved to the ALPHABETIC baseline
+// using real font metrics. SVG's dominant-baseline and canvas's non-alphabetic
+// baselines are unevenly honored across renderers — native SVG viewers ignore
+// dominant-baseline entirely, which slides labels off the swatches. Baking the
+// offset into y keeps every backend on the one baseline everyone supports.
+function addText(scene, { x, y, content, font: f, fill, align = "left", baseline = "top" }, measure) {
+  const m = measure(content, f);
+  let ay = y;
+  if (baseline === "top") ay = y + m.ascent;
+  else if (baseline === "middle") ay = y + (m.ascent - m.descent) / 2;
+  else if (baseline === "bottom") ay = y - m.descent;
+  scene.push(text({ x, y: ay, content, font: f, fill, align, baseline: "alphabetic" }));
 }
 
 // --- layout ---------------------------------------------------------------
@@ -84,21 +106,16 @@ function computeCourtRect(size, withHeader) {
   return { x, y, w, h: dh };
 }
 
-// Map normalized court coords (cx, cy in [0,1]) to canvas pixels.
+// Map normalized court coords (cx, cy in [0,1]) to logical poster pixels.
 function project(court, cx, cy) {
   return { x: court.x + cx * court.w, y: court.y + cy * court.h };
 }
 
-// --- painting -------------------------------------------------------------
-
-function paintBackground(ctx, size, palette) {
-  ctx.fillStyle = palette.bg;
-  ctx.fillRect(0, 0, size.w, size.h);
-}
+// --- court ----------------------------------------------------------------
 
 // court = the singles rect (shot projection space). Alleys, service boxes and
-// the net are derived from regulation proportions and drawn around it.
-function drawCourt(ctx, court, palette) {
+// the net are derived from regulation proportions and emitted around it.
+function pushCourt(scene, court, palette) {
   const alley = court.w * ALLEY_FRAC;
   const left = court.x; // singles sideline (left)
   const right = court.x + court.w; // singles sideline (right)
@@ -107,85 +124,67 @@ function drawCourt(ctx, court, palette) {
   const cx = court.x + court.w / 2; // center line x
   const sNear = court.y + court.h * SERVICE_FRAC; // near service line
   const sFar = court.y + court.h * (1 - SERVICE_FRAC); // far service line
-  const netY = court.y + court.h / 2;
-
-  ctx.save();
 
   // Playing surface: fill the full doubles footprint.
-  ctx.fillStyle = palette.court;
-  ctx.globalAlpha = 0.5;
-  ctx.fillRect(dLeft, court.y, dRight - dLeft, court.h);
-  ctx.globalAlpha = 1;
+  scene.push(rect({ x: dLeft, y: court.y, w: dRight - dLeft, h: court.h, fill: palette.court, opacity: 0.5 }));
 
-  ctx.strokeStyle = palette.ink;
-  ctx.globalAlpha = 0.4;
   const major = Math.max(1, court.w * 0.006);
-  ctx.lineWidth = major;
+  const seg = (x1, y1, x2, y2) =>
+    scene.push(line({ x1, y1, x2, y2, stroke: palette.ink, strokeWidth: major, opacity: 0.4 }));
 
   // Doubles boundary + baselines.
-  ctx.strokeRect(dLeft, court.y, dRight - dLeft, court.h);
+  scene.push(rect({ x: dLeft, y: court.y, w: dRight - dLeft, h: court.h, stroke: palette.ink, strokeWidth: major, opacity: 0.4 }));
   // Singles sidelines (run the full length).
-  line(ctx, left, court.y, left, court.y + court.h);
-  line(ctx, right, court.y, right, court.y + court.h);
+  seg(left, court.y, left, court.y + court.h);
+  seg(right, court.y, right, court.y + court.h);
   // Service lines (span the singles court only).
-  line(ctx, left, sNear, right, sNear);
-  line(ctx, left, sFar, right, sFar);
+  seg(left, sNear, right, sNear);
+  seg(left, sFar, right, sFar);
   // Center service line (between the two service lines).
-  line(ctx, cx, sNear, cx, sFar);
+  seg(cx, sNear, cx, sFar);
   // Center marks: short ticks bisecting each baseline.
   const mark = court.h * 0.02;
-  line(ctx, cx, court.y, cx, court.y + mark);
-  line(ctx, cx, court.y + court.h, cx, court.y + court.h - mark);
+  seg(cx, court.y, cx, court.y + mark);
+  seg(cx, court.y + court.h, cx, court.y + court.h - mark);
 
-  drawNet(ctx, { dLeft, dRight, netY, alley, court, major }, palette);
-  ctx.restore();
+  pushNet(scene, { dLeft, dRight, netY: court.y + court.h / 2, court, major }, palette);
 }
 
 // The net: a meshed band spanning the court width (no overhang, no posts),
 // kept flat and graphic — denser than the painted lines so it reads as a net.
-function drawNet(ctx, n, palette) {
+function pushNet(scene, n, palette) {
   const { dLeft, dRight, netY, court, major } = n;
   const x1 = dLeft; // flush with the doubles sidelines
   const x2 = dRight;
   const band = court.h * 0.016; // half-height of the mesh band
 
-  ctx.save();
-  ctx.strokeStyle = palette.ink;
-
   // Mesh: fine vertical + horizontal threads, clipped to the band.
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x1, netY - band, x2 - x1, band * 2);
-  ctx.clip();
-  ctx.globalAlpha = 0.18;
-  ctx.lineWidth = Math.max(0.5, court.w * 0.0012);
+  const threads = [];
+  const thin = Math.max(0.5, court.w * 0.0012);
   const cols = 72;
   for (let i = 0; i <= cols; i++) {
     const x = x1 + ((x2 - x1) * i) / cols;
-    line(ctx, x, netY - band, x, netY + band);
+    threads.push(line({ x1: x, y1: netY - band, x2: x, y2: netY + band, stroke: palette.ink, strokeWidth: thin, opacity: 0.18 }));
   }
   for (let j = 1; j < 4; j++) {
     const y = netY - band + (band * 2 * j) / 4;
-    line(ctx, x1, y, x2, y);
+    threads.push(line({ x1, y1: y, x2, y2: y, stroke: palette.ink, strokeWidth: thin, opacity: 0.18 }));
   }
-  ctx.restore();
+  scene.push(group({ clip: { x: x1, y: netY - band, w: x2 - x1, h: band * 2 }, children: threads }));
 
   // Top tape: the bright cord along the top of the net.
-  ctx.globalAlpha = 0.7;
-  ctx.lineWidth = major * 1.1;
-  line(ctx, x1, netY - band, x2, netY - band);
+  scene.push(line({ x1, y1: netY - band, x2, y2: netY - band, stroke: palette.ink, strokeWidth: major * 1.1, opacity: 0.7 }));
   // Bottom edge, a touch lighter.
-  ctx.globalAlpha = 0.45;
-  ctx.lineWidth = major * 0.7;
-  line(ctx, x1, netY + band, x2, netY + band);
-  ctx.restore();
+  scene.push(line({ x1, y1: netY + band, x2, y2: netY + band, stroke: palette.ink, strokeWidth: major * 0.7, opacity: 0.45 }));
 }
 
-// Draw every shot as an arc whose width encodes speed and whose color
-// encodes the chosen mapping (shot type or player).
-function drawShots(ctx, rally, params, court, palette) {
-  ctx.save();
-  ctx.globalAlpha = params.opacity;
+// --- shots ----------------------------------------------------------------
+
+// Emit every shot as an arc whose width encodes speed and whose color encodes
+// the chosen mapping (shot type or player). All shots + markers share the
+// params.opacity level.
+function pushShots(scene, rally, params, court, palette) {
+  const opacity = params.opacity;
 
   rally.shots.forEach((shot) => {
     const a = project(court, shot.from.x, shot.from.y);
@@ -194,19 +193,19 @@ function drawShots(ctx, rally, params, court, palette) {
     const base = speedToWidth(shot.speed, params);
     // Taper each stroke: thin at the contact point, wider at the landing, so
     // the hitting direction reads from the line itself.
-    drawTaperedArc(ctx, a, b, arc, court.w, base * TAPER.start, base * TAPER.end, colorForShot(shot, params, palette));
+    const points = taperedArcPoints(a, b, arc, court.w, base * TAPER.start, base * TAPER.end);
+    scene.push(polygon({ points, fill: colorForShot(shot, params, palette), opacity }));
   });
 
-  drawServeMarker(ctx, rally, params, court, palette);
-  drawFinalMarker(ctx, rally, params, court, palette);
-  ctx.restore();
+  pushServeMarker(scene, rally, params, court, palette, opacity);
+  pushFinalMarker(scene, rally, params, court, palette, opacity);
 }
 
-// Quadratic arc drawn as a FILLED ribbon whose half-width grows from wStart (at
-// a) to wEnd (at b). Control point is offset perpendicular to the shot line,
-// scaled by the archetype arc (lobs bend a lot, serves stay flat). Filling a
-// tapered outline keeps hard, flat ends — a stroke can't vary its width.
-function drawTaperedArc(ctx, a, b, arc, scale, wStart, wEnd, color) {
+// Quadratic arc as a FILLED ribbon whose half-width grows from wStart (at a) to
+// wEnd (at b). Control point is offset perpendicular to the shot line, scaled by
+// the archetype arc (lobs bend a lot, serves stay flat). A filled tapered
+// outline keeps hard, flat ends — a stroke can't vary its width.
+function taperedArcPoints(a, b, arc, scale, wStart, wEnd) {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
   const dx = b.x - a.x;
@@ -230,14 +229,8 @@ function drawTaperedArc(ctx, a, b, arc, scale, wStart, wEnd, color) {
     left.push([px - (ty / tl) * half, py + (tx / tl) * half]);
     right.push([px + (ty / tl) * half, py - (tx / tl) * half]);
   }
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(left[0][0], left[0][1]);
-  for (let i = 1; i < left.length; i++) ctx.lineTo(left[i][0], left[i][1]);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
-  ctx.closePath();
-  ctx.fill();
+  // Outline: down the left edge, back up the right edge.
+  return left.concat(right.reverse());
 }
 
 // Quadratic Bézier value and derivative at t for control points p0, p1, p2.
@@ -251,45 +244,37 @@ function quadDeriv(p0, p1, p2, t) {
 
 // A single dot marks where the rally is served from, so the serve is
 // identifiable on its own — no dot at every junction.
-function drawServeMarker(ctx, rally, params, court, palette) {
+function pushServeMarker(scene, rally, params, court, palette, opacity) {
   const index = Math.max(0, rally.shots.findIndex((s) => s.type === "serve"));
   const shot = rally.shots[index];
   if (!shot) return;
   const p = project(court, shot.from.x, shot.from.y);
   const r = speedToWidth(shot.speed, params) * 1.1;
-  ctx.fillStyle = colorForShot(shot, params, palette);
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fill();
+  scene.push(circle({ cx: p.x, cy: p.y, r, fill: colorForShot(shot, params, palette), opacity }));
 }
 
 // A diamond marks where a winning rally ended. On a fault there's no marker —
 // the line simply dies on the net or past the lines, which reads as the error.
-function drawFinalMarker(ctx, rally, params, court, palette) {
+function pushFinalMarker(scene, rally, params, court, palette, opacity) {
   if (rally.outcome?.result === "error") return;
   const shot = rally.shots[rally.shots.length - 1];
   if (!shot) return;
   const p = project(court, shot.to.x, shot.to.y);
   const r = speedToWidth(shot.speed, params) * 1.5;
-  ctx.fillStyle = colorForShot(shot, params, palette);
-  ctx.beginPath();
-  ctx.moveTo(p.x, p.y - r);
-  ctx.lineTo(p.x + r, p.y);
-  ctx.lineTo(p.x, p.y + r);
-  ctx.lineTo(p.x - r, p.y);
-  ctx.closePath();
-  ctx.fill();
+  const points = [
+    [p.x, p.y - r],
+    [p.x + r, p.y],
+    [p.x, p.y + r],
+    [p.x - r, p.y],
+  ];
+  scene.push(polygon({ points, fill: colorForShot(shot, params, palette), opacity }));
 }
 
 // Annotate each shot with its order (1, 2, 3 …) in a thin, high-contrast label
 // placed just off the line at the CONTACT point (offset perpendicular to the
 // shot), so the rally sequence reads from where each ball is struck.
-function drawShotNumbers(ctx, rally, court, size, palette) {
-  ctx.save();
-  ctx.fillStyle = palette.ink;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `300 ${size.w * NUMBER_SIZE}px ${FONT_DISPLAY}`;
+function pushShotNumbers(scene, rally, court, size, palette, measure) {
+  const numberFont = font(FONT_DISPLAY, 300, size.w * NUMBER_SIZE);
   const off = size.w * NUMBER_OFFSET;
 
   rally.shots.forEach((shot, i) => {
@@ -298,9 +283,16 @@ function drawShotNumbers(ctx, rally, court, size, palette) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
-    ctx.fillText(String(i + 1), a.x + (-dy / len) * off, a.y + (dx / len) * off);
+    addText(scene, {
+      x: a.x + (-dy / len) * off,
+      y: a.y + (dx / len) * off,
+      content: String(i + 1),
+      font: numberFont,
+      fill: palette.ink,
+      align: "center",
+      baseline: "middle",
+    }, measure);
   });
-  ctx.restore();
 }
 
 // One knob: params.stroke is the fastest-shot width; slower shots taper to a
@@ -319,10 +311,7 @@ function colorForShot(shot, params, palette) {
 
 // --- typography (the Gerstner grid header) --------------------------------
 
-function drawTypography(ctx, rally, size, palette) {
-  ctx.save();
-  ctx.fillStyle = palette.ink;
-  ctx.textBaseline = "top";
+function pushTypography(scene, rally, size, palette, measure) {
   const unit = size.w * UNIT;
   const left = size.w * MARGIN;
   const top = size.h * MARGIN;
@@ -331,19 +320,22 @@ function drawTypography(ctx, rally, size, palette) {
   const { moment, detail } = splitMoment(meta);
 
   // Title: the moment (e.g. "MATCH POINT").
-  ctx.font = `700 ${unit * TYPO.title}px ${FONT_DISPLAY}`;
-  ctx.fillText(moment.toUpperCase(), left, top);
+  addText(scene, {
+    x: left, y: top, content: moment.toUpperCase(),
+    font: font(FONT_DISPLAY, 700, unit * TYPO.title), fill: palette.ink,
+  }, measure);
 
   // Players (winner bold), wrapped; returns the y of the last name line.
-  const lastNameY = drawPlayers(ctx, meta, left, top + unit * TYPO.titleToName, maxW, unit);
+  const lastNameY = pushPlayers(scene, meta, left, top + unit * TYPO.titleToName, maxW, unit, palette, measure);
 
   // Tagline: event (tournament - year - round), game detail, shot count.
-  ctx.font = `400 ${unit * TYPO.tagline}px ${FONT_MONO}`;
   const event = [meta.tournament, meta.year, meta.round].filter(Boolean).join(" - ");
   const parts = [event, detail, `${meta.count} SHOTS`].filter(Boolean);
   const taglineY = lastNameY + unit * (TYPO.nameLineH + TYPO.nameToTag);
-  ctx.fillText(parts.join("  ·  ").toUpperCase(), left, taglineY);
-  ctx.restore();
+  addText(scene, {
+    x: left, y: taglineY, content: parts.join("  ·  ").toUpperCase(),
+    font: font(FONT_MONO, 400, unit * TYPO.tagline), fill: palette.ink,
+  }, measure);
 }
 
 // Headline + tagline detail. The bundle's score is "Match point · 5-4" (moment
@@ -357,22 +349,23 @@ function splitMoment(meta) {
   return { moment, detail };
 }
 
-// Draw the players word by word so long names wrap within the margins while
-// keeping each name's weight. Returns the y of the last line.
-function drawPlayers(ctx, meta, left, top, maxW, unit) {
+// Emit the players word by word so long names wrap within the margins while
+// keeping each name's weight. Returns the y of the last line. Uses the shared
+// measurer for wrapping, so canvas and SVG break lines identically.
+function pushPlayers(scene, meta, left, top, maxW, unit, palette, measure) {
   const fontSize = unit * TYPO.name;
   const lineH = unit * TYPO.nameLineH;
   let x = left;
   let y = top;
   playerTokens(meta).forEach((tok) => {
-    ctx.font = `${tok.weight} ${fontSize}px ${FONT_DISPLAY}`;
-    const w = ctx.measureText(tok.text).width;
-    const space = ctx.measureText(" ").width;
+    const tokFont = font(FONT_DISPLAY, tok.weight, fontSize);
+    const w = measure(tok.text, tokFont).width;
+    const space = measure(" ", tokFont).width;
     if (x > left && x + w > left + maxW) {
       x = left;
       y += lineH;
     }
-    ctx.fillText(tok.text, x, y);
+    addText(scene, { x, y, content: tok.text, font: tokFont, fill: palette.ink }, measure);
     x += w + space;
   });
   return y;
@@ -391,31 +384,29 @@ function playerTokens(meta) {
   return tokens;
 }
 
-// Legend: a swatch + label per entry, matching whatever colorBy maps. Laid
-// out as a column on the left, aligned to the page padding and to the court's
+// Legend: a swatch + label per entry, matching whatever colorBy maps. Laid out
+// as a column on the left, aligned to the page padding and to the court's
 // baseline (the column's bottom row sits on it).
-function drawLegend(ctx, rally, size, court, params, palette) {
+function pushLegend(scene, rally, size, court, params, palette, measure) {
   const items = params.colorBy === "player" ? playerLegend(rally, palette) : typeLegend(rally, palette);
   if (!items.length) return;
 
-  ctx.save();
   const unit = size.w * UNIT;
   const left = size.w * MARGIN; // align with the page padding
   const sw = unit * TYPO.legendSwatch; // swatch size
   const rowH = unit * TYPO.legendRowH; // generous vertical space between entries
+  const labelFont = font(FONT_DISPLAY, 600, unit * TYPO.legendLabel);
   // Stack the column so the bottom of the last swatch sits on the baseline.
   let y = court.y + court.h - sw / 2 - (items.length - 1) * rowH;
-  ctx.font = `600 ${unit * TYPO.legendLabel}px ${FONT_DISPLAY}`;
-  ctx.textBaseline = "middle";
 
   items.forEach((item) => {
-    ctx.fillStyle = item.color;
-    ctx.fillRect(left, y - sw / 2, sw, sw);
-    ctx.fillStyle = palette.ink;
-    ctx.fillText(item.label, left + sw + unit * 0.6, y);
+    scene.push(rect({ x: left, y: y - sw / 2, w: sw, h: sw, fill: item.color }));
+    addText(scene, {
+      x: left + sw + unit * 0.6, y, content: item.label,
+      font: labelFont, fill: palette.ink, align: "left", baseline: "middle",
+    }, measure);
     y += rowH;
   });
-  ctx.restore();
 }
 
 // Legend entries for colorBy === "type": one per shot archetype present.
@@ -442,13 +433,4 @@ function shortName(name) {
   const tokens = (name || "").trim().split(/\s+/);
   if (tokens.length < 2) return (tokens[0] || "").toUpperCase();
   return `${tokens[0]} ${tokens[tokens.length - 1][0]}.`.toUpperCase();
-}
-
-// --- tiny helper ----------------------------------------------------------
-
-function line(ctx, x1, y1, x2, y2) {
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.stroke();
 }

@@ -90,7 +90,7 @@ fill the tagline. Player names are uppercased automatically.
 The bundle is unaffected: its winner comes from the dataset's explicit
 `PtWinner` column, not the inference.
 
-## Visual encoding (the design grammar)
+## Visual encoding
 
 - **Stroke width** ← shot speed (scaled by `stroke`)
 - **Arc** ← shot archetype × `curve` (lobs bend, serves stay flat)

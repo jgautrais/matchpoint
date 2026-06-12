@@ -562,9 +562,15 @@ body {
 }
 
 #poster {
+    aspect-ratio: 2 / 3; /* logical poster ratio; the SVG scales to fill */
     max-width: 100%;
     max-height: 100%; /* fit the stage (= viewport height minus padding) */
     box-shadow: 0 10px 36px rgba(0, 0, 0, 0.14);
+}
+#poster svg {
+    display: block;
+    width: 100%;
+    height: 100%; /* crisp at any size via the SVG viewBox */
 }
 
 /* Soft fade-in replayed each time a new rally is drawn. */
