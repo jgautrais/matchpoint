@@ -3,12 +3,22 @@
 // (scripts/extract-rallies.mjs) so the two can never drift. Pure: no DOM, no
 // imports, safe to use in the browser and in Node.
 
-// Shot letters -> our six archetypes.
+// Shot letters -> our archetypes. Every shot letter in the notation is mapped:
+// an unmapped letter is dropped from the sequence, which not only loses the
+// shot but shifts the player alternation for every shot after it (each token
+// flips the hitter), corrupting attribution and the final marker. So even rare
+// shots get a home.
 export const MCP_TYPE = {
   f: "forehand", b: "backhand",
   r: "slice", s: "slice", u: "slice", y: "slice", // slices + drop shots
-  v: "volley", z: "volley", h: "volley", i: "volley", o: "volley", p: "volley",
+  v: "volley", z: "volley", // volleys
+  h: "volley", i: "volley", // half-volleys
+  j: "volley", k: "volley", // swinging volleys
+  o: "volley", p: "volley", // overheads / smashes
   l: "lob", m: "lob",
+  t: "trick", // tweeners, between-the-legs, behind-the-back — drawn as a squiggle
+  q: "forehand", // unknown shot: keep it as a generic groundstroke so the count
+                 // and the player alternation stay correct (q is rare)
 };
 
 // Drop-shot letters: still drawn as slices, but they land short.

@@ -1,132 +1,105 @@
 # Match Point
 
-A poster generator for tennis rallies. Every poster is the same function of a
-rally and a set of knobs: `(rally, params) → image`. The rallies are real
-points from Jeff Sackmann's
+A poster generator for tennis rallies. Each poster draws one real point — a
+sequence of shots on a court — from Jeff Sackmann's
 [Match Charting Project](https://github.com/JeffSackmann/tennis_MatchChartingProject).
+
+Click **New rally** to draw a random point from the bundle. Every rally is a
+real charted point, not generated — the only randomness is which one you get.
 
 ## Run
 
-No build step for the app itself — it is plain HTML/CSS/ES modules. Serve the
-folder over HTTP (ES modules need a server) and open it.
+No build step. The app is plain HTML, CSS, and ES modules.
 
-### Local Docker stack
-
-Mirrors production: nginx behind a local Traefik. The repo is bind-mounted into
-the container, so edits show up on refresh.
+To match production (nginx behind a local Traefik), use Docker. The repo is
+bind-mounted, so edits show up on refresh:
 
 ```bash
 cp .env.example .env
 docker compose up -d
 ```
 
-- App: http://matchpoint.localhost
+App: http://matchpoint.localhost
 
-## The model
+## How a rally is drawn
 
-```
-data/rallies.json ──► pick() ──► rally (data)
-                                   │
-params (the knobs) ────────────────┤
-                                   ▼
-                       renderRally(ctx, rally, params) ──► poster
-```
+A rally is a list of shots in normalized court space (`x,y` between 0 and 1,
+net at `y = 0.5`), each with a type and a speed. The renderer turns that into
+lines:
 
-- **Rally = data.** A real point as a sequence of shots in normalized court
-  space (`x,y ∈ [0,1]`, net at `y = 0.5`), each with a type and a speed.
-- **Params = the knobs.** Palette, color mapping, stroke width range (encodes
-  speed), curvature, opacity. Plain data in `src/params.js`.
-- **Render = the program.** Near-pure, no globals, no randomness. Every poster
-  comes from its inputs alone.
+- **Stroke width** comes from shot speed.
+- **Arc** comes from the shot type — lobs bend, serves stay flat — scaled by
+  the curvature control.
+- **Color** is either the shot type (default) or the player.
+- A single dot marks where the serve started.
 
-Click **New rally** to draw a random point from the bundle. There is no seed
-and nothing is synthetic — the only randomness is which real rally gets picked.
+Each surface has its own palette in `src/params.js`. Every palette sets its own
+color per shot type so the colors read well against that surface. The legend
+and the poster pull from the same map, so they always agree.
 
 ## The rally bundle
 
-The app ships with `data/rallies.json`: every match-winning point across the
-Match Charting Project's men's and women's exports (all eras), each stored as
-its MCP notation plus the players, winner, tournament, year, round, and a
-context label. `src/dataLoader.js` rebuilds the court geometry from the notation
-at load time, which keeps the file small and the renderer untouched.
+`data/rallies.json` holds every match-winning point from the Match Charting
+Project's men's and women's exports — the point that wins each quarterfinal,
+semifinal, or final. Each entry stores the rally's MCP notation plus the
+players, winner, tournament, year, round, and a context label.
+`src/dataLoader.js` rebuilds the court geometry from the notation when the app
+loads, which keeps the file small.
 
-`scripts/extract-rallies.mjs` generates the bundle from the MCP exports. It
-reads every `data/charting-*.csv` (one file at a time, so memory stays bounded)
-and keeps only **match points from late rounds** — the point that wins each
-quarterfinal, semifinal, or final — parsing the `match_id` for players,
-tournament, year, and round. The dataset has no surface column, so the script
-**infers the court surface from the tournament name** (clay and grass events
-are listed explicitly; everything else defaults to hard). The app then
-auto-selects the matching palette when a rally loads.
+`scripts/extract-rallies.mjs` builds the bundle from the raw MCP exports. It
+reads each `data/charting-*.csv` one at a time and keeps only the late-round
+match points, parsing the `match_id` for players, tournament, year, and round.
+The dataset has no surface column, so the script guesses the surface from the
+tournament name (clay and grass events are listed explicitly; everything else
+defaults to hard). The app then picks the matching palette when a rally loads.
 
-To regenerate it, drop the MCP point exports into `data/` and run the script:
+To regenerate it, drop the MCP exports into `data/` and run:
 
 ```bash
 # grab charting-{m,w}-points-*.csv from the MCP repo, then:
 node scripts/extract-rallies.mjs
 ```
 
-The CSVs are git-ignored and kept out of the Docker image; only the small
-bundle is committed and served.
+The CSVs are git-ignored and stay out of the Docker image. Only the small
+bundle is committed.
 
 ## Custom rally
 
-The **Custom rally…** button opens a form to draw any point from its Match
-Charting Project rally code. Only the code is required; the rest are optional
-labels for the poster.
+The **Custom rally…** button lets you draw any point from its Match Charting
+Project rally code. Only the code is required; the rest are optional labels.
 
-`code` is MCP rally notation (a subset): `4/5/6` serve, `f/b` ground strokes,
-`r/s` slice, `v/z` volley, `l/m` lob, each followed by a `1/2/3` direction
-digit; trailing outcome markers (`* @ # n w d`) are read to place the final
-ball (winner vs net/wide/long fault). The geometry is reconstructed from the
-direction digits and rally depth, exactly as the bundle is.
+The `code` field uses a subset of MCP notation: `4/5/6` serve, `f/b` ground
+strokes, `r/s` slice, `v/z` volley, `l/m` lob, each followed by a `1/2/3`
+direction digit. Trailing markers (`* @ # n w d`) place the final ball as a
+winner or a net/wide/long fault. The court geometry comes from the direction
+digits and rally depth, same as the bundle.
 
-The form's **Server** picks which end the rally starts from (Top or Bottom).
-The **winner is inferred from the rally's outcome** (last hitter wins on a
-winner, loses on an error) and shown in bold in the player line. **Title** sets
-the headline (defaults to "Match point"); **tournament / year / round / score**
-fill the tagline. Player names are uppercased automatically.
+**Server** sets which end the rally starts from. The winner is inferred from
+the last shot — a winner wins the point, an error loses it — and shown in bold.
+**Title** sets the headline (defaults to "Match point"); tournament, year,
+round, and score fill the tagline. Player names are uppercased.
 
-The bundle is unaffected: its winner comes from the dataset's explicit
-`PtWinner` column, not the inference.
-
-## Visual encoding
-
-- **Stroke width** ← shot speed (scaled by `stroke`)
-- **Arc** ← shot archetype × `curve` (lobs bend, serves stay flat)
-- **Color** ← `colorBy`: shot type (default) or player
-- **Serve dot** ← a single dot marks where the rally was served from
-
-### Shot colors (`colorBy: "type"`)
-
-Each archetype gets one color, but the color is **per surface**: every palette
-declares its own `types` map (`src/params.js`) so the six shot colors contrast
-against that surface while staying harmonious with it. `SHOT_LEGEND` defines the
-labels and legend order; the poster draws a legend for the shot types it
-actually contains, aligned to the court's width.
+This only affects custom rallies. Bundle rallies use the dataset's explicit
+`PtWinner` column instead.
 
 ## Files
 
 | File                          | Responsibility                                  |
 | ----------------------------- | ----------------------------------------------- |
-| `scripts/extract-rallies.mjs` | Build the curated `data/rallies.json` bundle    |
+| `scripts/extract-rallies.mjs` | Build the `data/rallies.json` bundle            |
 | `src/dataLoader.js`           | MCP notation → rally; bundle + single-file load |
-| `src/rally.js`                | Rally data model + shot archetypes              |
-| `src/params.js`               | Declarative knobs, palettes, control schema     |
-| `src/render.js`               | The visual program: `(rally, params) → canvas`  |
-| `src/controls.js`             | Data-driven parameter panel                     |
-| `src/main.js`                 | Wiring + state + PNG export                     |
+| `src/rally.js`                | Rally data model + shot types                   |
+| `src/params.js`               | Palettes, defaults, control panel schema        |
+| `src/render.js`               | Draw a rally to the canvas                      |
+| `src/controls.js`             | Build the control panel from the schema         |
+| `src/main.js`                 | Wiring, state, PNG export                       |
 
 ## Extending it
 
-- **New mappings:** add a `colorBy` mode in `render.js` and an option in the
-  schema. Same framework, new rule.
-- **New palettes:** add an entry to `PALETTES` (include its `types` color map).
-- **New shot colors:** edit a palette's `types` map; add/rename archetypes in
+- **New color modes:** add a `colorBy` branch in `render.js` and an option in
+  the schema.
+- **New palettes:** add an entry to `PALETTES`, including its per-type colors.
+- **New shot colors:** edit a palette's `types` map, or add/rename shots in
   `SHOT_LEGEND`.
-- **Different rallies:** tune the buckets and quotas in
-  `scripts/extract-rallies.mjs`, then regenerate the bundle.
-
-## Development
-
-Local development runs on `compose.yml` (Traefik + static app, live edit).
+- **Different rallies:** adjust the filters in `scripts/extract-rallies.mjs`,
+  then regenerate the bundle.

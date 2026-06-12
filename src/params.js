@@ -1,21 +1,22 @@
-// params.js = the KNOBS of the visual program (declarative config).
-// Changing these regenerates the whole family of posters without touching
-// render logic. PALETTES and CONTROL_SCHEMA are pure data on purpose.
+// params.js = the settings that shape each poster (declarative config).
+// Change these and every poster updates without touching render logic.
+// PALETTES and CONTROL_SCHEMA are pure data on purpose.
 
 // Each palette carries its own per-shot-type colors (`types`), tuned to stay
 // legible on that surface while still telling the six archetypes apart. The
 // legend reads its swatches from the same map, so colors stay in sync.
 export const PALETTES = {
   clay: {
-    bg: "#c75b39", ink: "#1c1208", court: "#e7d8c3",
+    bg: "#c75b39", ink: "#020000", court: "#e09882",
     strokes: ["#fbe9d0", "#1c1208", "#7a2e16", "#f2a65a"],
     types: {
-      serve: "#f7f4ec", // chalk
-      forehand: "#313c54", // slate
-      backhand: "#3f6fd4", // blue
-      slice: "#ffbe0b", // amber
-      lob: "#ff006e", // magenta
-      volley: "#ff4f86", // coral pink
+      serve: "#9b2900",
+      forehand: "#3680c1",
+      backhand: "#87c4fd",
+      slice: "#00688a",
+      lob: "#00b9af",
+      volley: "#00746c",
+      trick: "#856d50",
     },
   },
   grass: {
@@ -28,6 +29,7 @@ export const PALETTES = {
       slice: "#4ea8de", // sky blue
       lob: "#c77dff", // lavender
       volley: "#ff9f1c", // orange
+      trick: "#ff5da2", // magenta
     },
   },
   hard: {
@@ -40,6 +42,7 @@ export const PALETTES = {
       slice: "#ff8c42", // orange
       lob: "#b388eb", // violet
       volley: "#48cae4", // cyan
+      trick: "#80ffdb", // mint
     },
   },
   mono: {
@@ -52,6 +55,7 @@ export const PALETTES = {
       slice: "#2ee6a6", // green
       lob: "#c39bd3", // purple
       volley: "#f7dc6f", // yellow
+      trick: "#ff924c", // orange
     },
   },
   swiss: {
@@ -64,16 +68,17 @@ export const PALETTES = {
       slice: "#2a9d8f", // teal
       lob: "#6a4c93", // purple
       volley: "#e07a00", // orange
+      trick: "#118ab2", // blue
     },
   },
 };
 
-// Default state of the program. main.js mutates a copy of this.
+// Default settings. main.js mutates a copy of this.
 export const DEFAULT_PARAMS = {
   palette: "clay",
   colorBy: "type", // "type" | "player"
   stroke: 10, // px width for the fastest shot; slower shots scale down from it
-  curve: 0.6, // 0 = straight lines, 1 = full archetype arc
+  curve: 0.7, // 0 = straight lines, 1 = full archetype arc
   opacity: 1,
   showCourt: true,
   showTypography: true,
@@ -82,7 +87,7 @@ export const DEFAULT_PARAMS = {
 };
 
 // Declarative UI schema -> controls.js builds the panel from this.
-// Keeping it as data means the control panel is fully regenerable.
+// Keeping it as data means controls.js can rebuild the panel from scratch.
 export const CONTROL_SCHEMA = [
   { key: "palette", label: "Palette", type: "buttons", options: Object.keys(PALETTES), swatch: (name) => PALETTES[name] },
   { key: "colorBy", label: "Color by", type: "buttons", options: ["type", "player"] },
@@ -105,4 +110,5 @@ export const SHOT_LEGEND = [
   { type: "slice", label: "Slice" },
   { type: "lob", label: "Lob" },
   { type: "volley", label: "Volley" },
+  { type: "trick", label: "Trick" },
 ];

@@ -1,4 +1,4 @@
-// scene.js = the PROGRAM itself: a pure function
+// scene.js = the core: a pure function
 //   buildScene(rally, params, size, measure) -> Scene (array of primitives)
 // Same (rally, params, size) always yields the same scene. No globals, no DOM,
 // no ctx, no randomness — all variation comes from the inputs. Backends
@@ -20,6 +20,16 @@ const FONT_MONO = '"Space Mono", "Courier New", monospace';
 // Stroke ribbon taper: half-width goes from CONTACT (thin) to LANDING (wide),
 // as multiples of the speed-derived base width — this reads the shot direction.
 const TAPER = { start: 0.6, end: 1.2 };
+
+// Trick shots (tweeners, between-the-legs) are drawn as an EXCITED squiggle
+// riding on a gentle arc — it should read as "did that just happen?!", not a
+// lazy wave. The oscillation chirps: it starts as a tight controlled flick at
+// the contact (`loopsStart`) and accelerates into the landing (`loopsEnd`),
+// while the swing swells toward the end (`bias`) so the line bursts open as the
+// ball arrives. Peak sideways amplitude is `wiggle` (a fraction of the court
+// width); the base bend is `arc`. Both the arc and the wiggle scale with the
+// curvature control, so at curve = 0 a trick shot is straight like every other.
+const TRICK = { arc: 0.18, wiggle: 0.075, loopsStart: 1.1, loopsEnd: 4.0, bias: 0.7 };
 
 // Typography. UNIT is the base type size as a fraction of the poster width;
 // TYPO sizes/spacings are multiples of UNIT. The shot-number sizes are direct
@@ -189,11 +199,15 @@ function pushShots(scene, rally, params, court, palette) {
   rally.shots.forEach((shot) => {
     const a = project(court, shot.from.x, shot.from.y);
     const b = project(court, shot.to.x, shot.to.y);
-    const arc = (rally.arc[shot.type]?.arc ?? 0.1) * params.curve;
     const base = speedToWidth(shot.speed, params);
+    const wStart = base * TAPER.start;
+    const wEnd = base * TAPER.end;
     // Taper each stroke: thin at the contact point, wider at the landing, so
-    // the hitting direction reads from the line itself.
-    const points = taperedArcPoints(a, b, arc, court.w, base * TAPER.start, base * TAPER.end);
+    // the hitting direction reads from the line itself. Trick shots take a
+    // playful squiggle; every other shot a single tapered arc.
+    const points = shot.type === "trick"
+      ? trickArcPoints(a, b, court.w, params.curve, wStart, wEnd)
+      : taperedArcPoints(a, b, (rally.arc[shot.type]?.arc ?? 0.1) * params.curve, court.w, wStart, wEnd);
     scene.push(polygon({ points, fill: colorForShot(shot, params, palette), opacity }));
   });
 
@@ -201,36 +215,77 @@ function pushShots(scene, rally, params, court, palette) {
   pushFinalMarker(scene, rally, params, court, palette, opacity);
 }
 
-// Quadratic arc as a FILLED ribbon whose half-width grows from wStart (at a) to
-// wEnd (at b). Control point is offset perpendicular to the shot line, scaled by
-// the archetype arc (lobs bend a lot, serves stay flat). A filled tapered
-// outline keeps hard, flat ends — a stroke can't vary its width.
+// A FILLED ribbon whose half-width grows from wStart to wEnd, swept along a
+// centerline sampled by `sampleAt(t) -> { x, y, tx, ty }` (point + tangent).
+// A filled tapered outline keeps hard, flat ends — a stroke can't vary its
+// width. Shared by the plain arc and the trick squiggle.
+function ribbon(sampleAt, steps, wStart, wEnd) {
+  const left = [];
+  const right = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const { x, y, tx, ty } = sampleAt(t);
+    const tl = Math.hypot(tx, ty) || 1;
+    const half = (wStart + (wEnd - wStart) * t) / 2;
+    left.push([x - (ty / tl) * half, y + (tx / tl) * half]);
+    right.push([x + (ty / tl) * half, y - (tx / tl) * half]);
+  }
+  // Outline: down the left edge, back up the right edge.
+  return left.concat(right.reverse());
+}
+
+// Quadratic-arc ribbon. The control point is offset perpendicular to the shot
+// line by the archetype arc (lobs bend a lot, serves stay flat).
 function taperedArcPoints(a, b, arc, scale, wStart, wEnd) {
+  const { cx, cy } = controlPoint(a, b, arc * scale);
+  return ribbon((t) => ({
+    x: quad(a.x, cx, b.x, t),
+    y: quad(a.y, cy, b.y, t),
+    tx: quadDeriv(a.x, cx, b.x, t),
+    ty: quadDeriv(a.y, cy, b.y, t),
+  }), 24, wStart, wEnd);
+}
+
+// Trick-shot ribbon: the quadratic centerline plus a perpendicular wiggle that
+// chirps (accelerates) and swells along the path, so the stroke snaps and
+// bursts like the shot it depicts. sin(πt) still pins both ends to zero so the
+// stroke meets its contact and landing points. Tangents are taken numerically
+// — the chirp has no tidy closed-form derivative — and the step count is high
+// so the tightest oscillations near the landing stay smooth.
+function trickArcPoints(a, b, scale, curve, wStart, wEnd) {
+  const { cx, cy } = controlPoint(a, b, TRICK.arc * scale * curve);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len; // unit perpendicular to the shot line
+  const ny = dx / len;
+  const amp = TRICK.wiggle * scale * curve;
+  const span = TRICK.loopsEnd - TRICK.loopsStart;
+  const center = (t) => {
+    // Chirp phase: instantaneous frequency ramps loopsStart -> loopsEnd, so the
+    // integral (number of turns by t) is loopsStart·t + span·t²/2.
+    const turns = TRICK.loopsStart * t + span * t * t * 0.5;
+    const swell = 1 - TRICK.bias + TRICK.bias * t; // bigger swings toward the landing
+    const wig = Math.sin(turns * Math.PI * 2) * amp * swell * Math.sin(t * Math.PI);
+    return { x: quad(a.x, cx, b.x, t) + nx * wig, y: quad(a.y, cy, b.y, t) + ny * wig };
+  };
+  return ribbon((t) => {
+    const p0 = center(Math.max(0, t - 0.001));
+    const p1 = center(Math.min(1, t + 0.001));
+    const p = center(t);
+    return { x: p.x, y: p.y, tx: p1.x - p0.x, ty: p1.y - p0.y };
+  }, 96, wStart, wEnd);
+}
+
+// Control point for a quadratic arc between a and b, offset perpendicular to
+// the line by `off` (positive bends to the line's left).
+function controlPoint(a, b, off) {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy) || 1;
-  const off = arc * scale;
-  const cx = mx + (-dy / len) * off; // control point
-  const cy = my + (dx / len) * off;
-
-  const STEPS = 24;
-  const left = [];
-  const right = [];
-  for (let i = 0; i <= STEPS; i++) {
-    const t = i / STEPS;
-    const px = quad(a.x, cx, b.x, t);
-    const py = quad(a.y, cy, b.y, t);
-    const tx = quadDeriv(a.x, cx, b.x, t);
-    const ty = quadDeriv(a.y, cy, b.y, t);
-    const tl = Math.hypot(tx, ty) || 1;
-    const half = (wStart + (wEnd - wStart) * t) / 2;
-    left.push([px - (ty / tl) * half, py + (tx / tl) * half]);
-    right.push([px + (ty / tl) * half, py - (tx / tl) * half]);
-  }
-  // Outline: down the left edge, back up the right edge.
-  return left.concat(right.reverse());
+  return { cx: mx + (-dy / len) * off, cy: my + (dx / len) * off };
 }
 
 // Quadratic Bézier value and derivative at t for control points p0, p1, p2.
@@ -295,7 +350,7 @@ function pushShotNumbers(scene, rally, court, size, palette, measure) {
   });
 }
 
-// One knob: params.stroke is the fastest-shot width; slower shots taper to a
+// One control: params.stroke is the fastest-shot width; slower shots taper to a
 // quarter of it, so speed still reads through line weight.
 function speedToWidth(speed, params) {
   return params.stroke * (0.25 + 0.75 * speed);

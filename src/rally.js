@@ -1,4 +1,4 @@
-// Rally = the DATA the visual program consumes.
+// Rally = the data the renderer consumes.
 // A rally is a sequence of shots in NORMALIZED court space:
 //   x in [0, 1] across the court width, y in [0, 1] along the length.
 //   Net is at y = 0.5. Player 0 defends y < 0.5, player 1 defends y > 0.5.
@@ -16,6 +16,9 @@ const SHOT_TYPES = {
   slice: { speedMin: 0.35, speedMax: 0.6, arc: 0.04 },
   lob: { speedMin: 0.25, speedMax: 0.45, arc: 0.55 },
   volley: { speedMin: 0.6, speedMax: 0.95, arc: 0.06 },
+  // Trick shots get their own playful trajectory (a squiggle in the renderer);
+  // arc here seeds the gentle base bend the wiggle rides on.
+  trick: { speedMin: 0.4, speedMax: 0.7, arc: 0.18 },
 };
 
 // Public constructor: turn any shot list + metadata into a renderable rally.
