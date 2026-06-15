@@ -46,6 +46,8 @@ body {
 }
 
 .sidebar {
+    display: flex;
+    flex-direction: column;
     padding: 28px 24px 96px; /* bottom space clears the fixed dock */
     background: var(
         --bg
@@ -551,6 +553,23 @@ body {
     font-size: 11px;
     color: var(--muted);
     min-height: 14px;
+}
+
+/* Author credit, pinned at the bottom of the sidebar menu, just above the
+   fixed dock's top border line. */
+.credit {
+    margin-top: auto; /* push to the bottom of the flex sidebar column */
+    padding-top: 24px;
+    font-size: 11px;
+    color: var(--muted);
+}
+.credit a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+}
+.credit a:hover {
+    color: var(--ink);
 }
 
 .stage {

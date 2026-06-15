@@ -48,7 +48,7 @@ async function boot() {
   measure = createMeasurer();
 
   controlsPanel = document.getElementById("controls");
-  buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw);
+  buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw, resetParams);
 
   document.getElementById("shuffle").addEventListener("click", showNextRally);
   setupExport();
@@ -186,7 +186,15 @@ function applySurfacePalette() {
   const surface = state.rally?.meta?.surface;
   if (!surface || !SURFACE_PALETTES.has(surface) || state.params.palette === surface) return;
   state.params.palette = surface;
-  if (controlsPanel) buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw);
+  if (controlsPanel) buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw, resetParams);
+}
+
+// Restore every setting to DEFAULT_PARAMS, rebuild the panel so the controls
+// reflect the reset values, then redraw the current rally.
+function resetParams() {
+  state.params = { ...DEFAULT_PARAMS };
+  buildControls(controlsPanel, CONTROL_SCHEMA, state.params, draw, resetParams);
+  draw();
 }
 
 // Build the scene for the current rally + params and render it into the poster

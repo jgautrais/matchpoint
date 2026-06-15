@@ -2,9 +2,21 @@
 // It owns no state: it reads/writes the params object it is given and calls
 // onChange after every edit so main.js can re-render.
 
-export function buildControls(container, schema, params, onChange) {
+export function buildControls(container, schema, params, onChange, onReset) {
   container.innerHTML = "";
   schema.forEach((field) => container.appendChild(buildField(field, params, onChange)));
+  if (onReset) container.appendChild(buildResetButton(onReset));
+}
+
+// A full-width button at the end of the panel that restores DEFAULT_PARAMS.
+function buildResetButton(onReset) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "resetParams";
+  btn.className = "btn-primary btn-secondary";
+  btn.textContent = "Reset to defaults";
+  btn.addEventListener("click", onReset);
+  return btn;
 }
 
 function buildField(field, params, onChange) {
