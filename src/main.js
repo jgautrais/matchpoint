@@ -16,6 +16,7 @@ import { createMeasurer } from "./measureText.js";
 import { buildControls } from "./controls.js";
 import { buildDataset, createRally } from "./dataLoader.js";
 import { createSearch } from "./search.js";
+import { setupSidebarResize } from "./sidebarResize.js";
 import { DEFAULT_PARAMS, CONTROL_SCHEMA } from "./params.js";
 
 const POSTER = { w: 800, h: 1200 }; // logical 2:3 poster size
@@ -61,6 +62,7 @@ async function boot() {
   setupRallyForm();
   setupSearch();
   setupMenuToggle();
+  setupSidebarResize(document.getElementById("sidebarResizer"));
   setupCodeReadout();
 
   // Custom fonts load async; text measurement (name wrapping) needs them, so

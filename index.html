@@ -18,6 +18,14 @@
             crossorigin
         />
         <link rel="stylesheet" href="style.css" />
+        <script>
+            // Restore the resized menu width before first paint (no jump);
+            // src/sidebarResize.js clamps it and handles dragging.
+            try {
+                var w = Number(localStorage.getItem("matchpoint.sidebarWidth"));
+                if (w) document.documentElement.style.setProperty("--sidebar-w", w + "px");
+            } catch (e) {}
+        </script>
     </head>
     <body>
         <main class="app">
@@ -89,6 +97,15 @@
                     >
                 </p>
             </aside>
+            <div
+                id="sidebarResizer"
+                class="sidebar-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize menu"
+                title="Drag to resize · double-click to reset"
+                tabindex="0"
+            ></div>
             <section class="stage">
                 <div
                     id="poster"

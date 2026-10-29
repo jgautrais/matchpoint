@@ -24,6 +24,8 @@
     --ink: #1a1a1a;
     --muted: #6a665e; /* ~4.7:1 on --bg, passes WCAG AA for small text */
     --line: #ddd8cc;
+    --panel: #ebe8e0; /* sidebar + dock: a shade darker so the menu reads apart from the stage */
+    --sidebar-w: 340px; /* desktop menu width; dragged by the resizer, see sidebarResize.js */
     --font-display: "Space Grotesk", Arial, sans-serif;
     --font-mono: "Space Mono", "Courier New", monospace;
 }
@@ -41,7 +43,7 @@ body {
 
 .app {
     display: grid;
-    grid-template-columns: 340px 1fr;
+    grid-template-columns: var(--sidebar-w) 1fr;
     height: 100vh; /* fixed to the viewport so the poster never forces a scroll */
 }
 
@@ -50,7 +52,7 @@ body {
     flex-direction: column;
     padding: 28px 24px 150px; /* bottom space clears the fixed dock */
     background: var(
-        --bg
+        --panel
     ); /* opaque: as a mobile drawer it sits over the poster */
     border-right: 1px solid var(--line);
     overflow-y: auto; /* the menu scrolls on its own if it's taller than the window */
@@ -328,13 +330,13 @@ body {
     position: fixed;
     bottom: 0;
     left: 0;
-    width: 340px;
+    width: var(--sidebar-w);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 10px;
     padding: 16px 24px;
-    background: var(--bg);
+    background: var(--panel);
     border-top: 1px solid var(--line);
     border-right: 1px solid var(--line);
     z-index: 15;
@@ -354,6 +356,42 @@ body {
 }
 #menuToggle {
     display: none; /* mobile only */
+}
+
+/* Desktop only: a thin grab strip over the sidebar's right border. Dragging it
+   (or arrow keys when focused) sets --sidebar-w; double-click resets. */
+.sidebar-resizer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--sidebar-w) - 4px);
+    width: 8px;
+    z-index: 16; /* above the dock, so the strip runs the full height */
+    cursor: col-resize;
+    touch-action: none;
+}
+.sidebar-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+    transition: background 0.15s;
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+.is-resizing .sidebar-resizer::after {
+    background: var(--ink);
+}
+.sidebar-resizer:focus-visible {
+    outline: none;
+}
+/* While dragging: no text selection, and the resize cursor everywhere. */
+.is-resizing {
+    cursor: col-resize;
+    user-select: none;
 }
 
 /* Rally search: one free-text field above New rally. It scopes what New rally
@@ -739,5 +777,8 @@ body {
     }
     #menuToggle {
         display: block;
+    }
+    .sidebar-resizer {
+        display: none;
     }
 }
