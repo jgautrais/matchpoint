@@ -15,10 +15,12 @@ import { embedFontFaces } from "./embedFonts.js";
 import { createMeasurer } from "./measureText.js";
 import { buildControls } from "./controls.js";
 import { buildDataset, createRally } from "./dataLoader.js";
+import { createSearch } from "./search.js";
 import { DEFAULT_PARAMS, CONTROL_SCHEMA } from "./params.js";
 
 const POSTER = { w: 800, h: 1200 }; // logical 2:3 poster size
 const BUNDLE_URL = "data/rallies.json"; // curated real rallies
+const SEARCH_LIMIT = 8; // search results listed under the field; New rally draws from all
 
 // Palettes that double as court surfaces — used to auto-pick on rally load.
 const SURFACE_PALETTES = new Set(["clay", "grass", "hard"]);
@@ -29,6 +31,10 @@ const state = {
   // dataset.pick() returns a fresh random rally from the curated bundle.
   // Null until the bundle has loaded.
   dataset: null,
+  // search(query) → { matches, relaxed } over the bundle; query is the active
+  // filter ("" = whole bundle). Both set once the bundle has loaded.
+  search: null,
+  query: "",
 };
 
 // The container that holds the inline <svg> poster, and the shared text
@@ -53,6 +59,7 @@ async function boot() {
   document.getElementById("shuffle").addEventListener("click", showNextRally);
   setupExport();
   setupRallyForm();
+  setupSearch();
   setupMenuToggle();
   setupCodeReadout();
 
@@ -151,24 +158,203 @@ async function loadBundle() {
   try {
     const response = await fetch(BUNDLE_URL);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    state.dataset = buildDataset(await response.json());
+    const entries = await response.json();
+    state.dataset = buildDataset(entries);
+    state.search = createSearch(entries);
+    // A query typed while the bundle was loading applies now.
+    if (state.query) applySearch(state.query);
     showNextRally();
-    setStatus(`${state.dataset.size} real rallies loaded — hit "New rally"`);
+    if (!state.query) setStatus(`${state.dataset.size} real rallies loaded — hit "New rally"`);
   } catch (err) {
     console.error("Failed to load rally bundle:", err);
     setStatus(`Could not load ${BUNDLE_URL}: ${err.message}`);
   }
 }
 
-// Draw the next random rally from the curated bundle.
+// Draw the next random rally from the curated bundle (or the search results).
 function showNextRally() {
-  if (!state.dataset) return;
-  state.rally = state.dataset.pick();
+  if (!state.dataset || !state.dataset.poolSize) return;
+  showRally(state.dataset.pick());
+}
+
+// Put a bundle rally on the poster and refresh everything that follows it.
+function showRally(rally) {
+  state.rally = rally;
   applySurfacePalette();
   draw();
   animatePoster();
   showCode();
-  setStatus(`${state.dataset.size} rallies loaded`); // overwrite any prior message
+  setStatus(poolStatus()); // overwrite any prior message
+}
+
+function poolStatus() {
+  const { size, poolSize } = state.dataset;
+  if (!state.query) return `${size} rallies loaded`;
+  return `${poolSize} of ${size} rallies match "${state.query}"`;
+}
+
+// --- rally search ----------------------------------------------------------
+
+// The search field in the dock. Typing filters the bundle: New rally then draws
+// only from the matches, and the best ones are listed above the field — pick
+// one to draw it. With no match, the list offers the query minus one word.
+function setupSearch() {
+  const box = document.querySelector(".search");
+  const input = document.getElementById("search");
+  const clear = document.getElementById("searchClear");
+  const list = document.getElementById("searchResults");
+
+  input.addEventListener("input", () => applySearch(input.value));
+  input.addEventListener("focus", () => {
+    if (state.query) applySearch(input.value);
+  });
+  clear.addEventListener("click", () => {
+    applySearch("");
+    input.focus();
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      moveActiveOption(e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const active = list.querySelector(".is-active");
+      if (active) active.click();
+      else if (state.query && state.dataset?.poolSize) {
+        showNextRally();
+        closeResults();
+      }
+    } else if (e.key === "Escape") {
+      if (!list.hidden) closeResults();
+      else applySearch("");
+    }
+  });
+
+  // Keep focus in the field while clicking the list, so it doesn't blur away.
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("click", (e) => {
+    const option = e.target.closest("[data-index], [data-query]");
+    if (!option) return;
+    if (option.dataset.query) {
+      applySearch(option.dataset.query);
+      return;
+    }
+    showRally(state.dataset.show(Number(option.dataset.index)));
+    closeResults();
+    input.blur(); // drop the on-screen keyboard on mobile so the poster shows
+  });
+
+  // Close when focus or a click leaves the search box.
+  box.addEventListener("focusout", (e) => {
+    if (!box.contains(e.relatedTarget)) closeResults();
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!box.contains(e.target)) closeResults();
+  });
+}
+
+// Filter the bundle by `query`, list the results and update New rally.
+function applySearch(query) {
+  const input = document.getElementById("search");
+  if (input.value !== query) input.value = query;
+  state.query = query.trim();
+  document.getElementById("searchClear").hidden = !query;
+  if (!state.dataset) return; // still loading: loadBundle() re-applies it
+
+  if (!state.query) {
+    state.dataset.setPool(null);
+    closeResults();
+  } else {
+    const { matches, relaxed } = state.search(state.query);
+    state.dataset.setPool(matches);
+    renderResults(matches, relaxed);
+  }
+  updateShuffleButton();
+  setStatus(poolStatus());
+}
+
+function renderResults(matches, relaxed) {
+  const list = document.getElementById("searchResults");
+  list.innerHTML = "";
+
+  matches.slice(0, SEARCH_LIMIT).forEach((i) => {
+    const e = state.dataset.entries[i];
+    list.appendChild(searchOption({ index: i }, e.players.join(" v "), `${e.tournament} ${e.year} · ${e.round}`));
+  });
+  if (matches.length > SEARCH_LIMIT) {
+    list.appendChild(searchNote(`+${matches.length - SEARCH_LIMIT} more — New rally draws from all ${matches.length}`));
+  }
+
+  if (!matches.length) {
+    list.appendChild(searchNote(`No rally matches "${state.query}"`));
+    relaxed.forEach((r) => {
+      const count = `${r.count} ${r.count === 1 ? "rally" : "rallies"}`;
+      list.appendChild(searchOption({ query: r.query }, `Try "${r.query}"`, `without ${r.dropped} · ${count}`));
+    });
+    if (!relaxed.length) list.appendChild(searchNote("Try fewer or shorter words"));
+  }
+
+  list.hidden = false;
+  document.getElementById("search").setAttribute("aria-expanded", "true");
+}
+
+// One clickable row of the results list: a rally ({ index }) or a relaxed
+// query to switch to ({ query }).
+let optionId = 0;
+function searchOption(data, title, meta) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "search-option";
+  btn.id = `search-opt-${optionId++}`;
+  btn.setAttribute("role", "option");
+  btn.tabIndex = -1; // reached with the arrow keys, not Tab
+  Object.assign(btn.dataset, data);
+  btn.innerHTML = `<span class="search-option-players"></span><span class="search-option-meta"></span>`;
+  btn.firstChild.textContent = title;
+  btn.lastChild.textContent = meta;
+  return btn;
+}
+
+function searchNote(text) {
+  const p = document.createElement("p");
+  p.className = "search-note";
+  p.textContent = text;
+  return p;
+}
+
+// Arrow keys move the highlighted result (wrapping), mirrored on the input for
+// screen readers via aria-activedescendant.
+function moveActiveOption(step) {
+  const list = document.getElementById("searchResults");
+  const input = document.getElementById("search");
+  if (list.hidden) {
+    if (state.query) applySearch(input.value);
+    return;
+  }
+  const options = [...list.querySelectorAll(".search-option")];
+  if (!options.length) return;
+  const current = options.findIndex((o) => o.classList.contains("is-active"));
+  const next = current === -1 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length;
+  options.forEach((o, i) => o.classList.toggle("is-active", i === next));
+  options[next].scrollIntoView({ block: "nearest" });
+  input.setAttribute("aria-activedescendant", options[next].id);
+}
+
+function closeResults() {
+  const input = document.getElementById("search");
+  document.getElementById("searchResults").hidden = true;
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+
+// New rally shows how many rallies it draws from while a filter is on, and is
+// disabled when nothing matches.
+function updateShuffleButton() {
+  const btn = document.getElementById("shuffle");
+  const n = state.dataset?.poolSize ?? 0;
+  btn.textContent = state.query ? `New rally · ${n}` : "New rally";
+  btn.disabled = !!state.query && !n;
 }
 
 // Replay a soft fade-in on the poster — a gentle transition between rallies.

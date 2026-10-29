@@ -48,7 +48,7 @@ body {
 .sidebar {
     display: flex;
     flex-direction: column;
-    padding: 28px 24px 96px; /* bottom space clears the fixed dock */
+    padding: 28px 24px 150px; /* bottom space clears the fixed dock */
     background: var(
         --bg
     ); /* opaque: as a mobile drawer it sits over the poster */
@@ -331,6 +331,7 @@ body {
     width: 340px;
     box-sizing: border-box;
     display: flex;
+    flex-direction: column;
     gap: 10px;
     padding: 16px 24px;
     background: var(--bg);
@@ -338,12 +339,109 @@ body {
     border-right: 1px solid var(--line);
     z-index: 15;
 }
+.dock-actions {
+    display: flex;
+    gap: 10px;
+}
 .dock .btn-primary {
     flex: 1;
     width: auto;
 }
+.dock .btn-primary:disabled {
+    background: var(--line);
+    color: var(--muted);
+    cursor: default;
+}
 #menuToggle {
     display: none; /* mobile only */
+}
+
+/* Rally search: one free-text field above New rally. It scopes what New rally
+   draws; the matches open in a list above the field (the dock sits at the
+   bottom of the screen, so there's room upward, not downward). */
+.search {
+    position: relative;
+}
+.search-input {
+    padding-right: 34px; /* room for the clear button */
+}
+.search-clear {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.search-clear:hover {
+    color: var(--ink);
+}
+.search-clear[hidden],
+.search-results[hidden] {
+    display: none;
+}
+.search-results {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 6px);
+    max-height: min(420px, 60vh);
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.12);
+}
+.search-option {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    font: inherit;
+    text-align: left;
+    background: transparent;
+    color: var(--ink);
+    border: none;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+}
+.search-option:last-child {
+    border-bottom: none;
+}
+.search-option.is-active {
+    background: #efece4;
+}
+.search-option-players {
+    display: block;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.search-option-meta {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+}
+/* Info rows: the "N more" footer and the no-match message. */
+.search-note {
+    margin: 0;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+}
+.search-note:last-child {
+    border-bottom: none;
 }
 
 /* Foldable sections (Import / Export) — collapsed by default. The summary is
@@ -617,7 +715,7 @@ body {
 
     .stage {
         height: 100vh;
-        padding: 16px 16px 84px; /* leave room for the bottom dock */
+        padding: 16px 16px 136px; /* leave room for the bottom dock */
     }
 
     /* The sidebar becomes a full-screen, scrollable drawer, hidden by default. */

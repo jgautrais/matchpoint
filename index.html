@@ -97,10 +97,42 @@
                 ></div>
             </section>
             <nav class="dock">
-                <button id="shuffle" class="btn-primary">New rally</button>
-                <button id="menuToggle" class="btn-primary btn-secondary">
-                    Menu
-                </button>
+                <div class="search" role="search">
+                    <input
+                        id="search"
+                        class="field-input search-input"
+                        type="text"
+                        placeholder="Player, tournament, year…"
+                        aria-label="Filter rallies by player, tournament or year"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-controls="searchResults"
+                        aria-expanded="false"
+                        autocomplete="off"
+                        spellcheck="false"
+                    />
+                    <button
+                        id="searchClear"
+                        class="search-clear"
+                        type="button"
+                        aria-label="Clear search"
+                        hidden
+                    >
+                        ×
+                    </button>
+                    <div
+                        id="searchResults"
+                        class="search-results"
+                        role="listbox"
+                        hidden
+                    ></div>
+                </div>
+                <div class="dock-actions">
+                    <button id="shuffle" class="btn-primary">New rally</button>
+                    <button id="menuToggle" class="btn-primary btn-secondary">
+                        Menu
+                    </button>
+                </div>
             </nav>
         </main>
 

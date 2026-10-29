@@ -21,6 +21,20 @@ docker compose up -d
 
 App: http://matchpoint.localhost
 
+## Search
+
+The field above **New rally** filters the bundle with one free-text query,
+e.g. `zverev rolland 2024`. Every word must match a player, tournament, round
+or surface (by word prefix, or with a typo or two when nothing matches as
+typed), and numbers match the year (`2019-2022` is a range). A few aliases
+cover names the data doesn't spell out: `rg`/`french`, `ao`, `uso`, `final`,
+`semi`/`sf`, `quarter`/`qf`.
+
+While a filter is on, **New rally** draws only from the matches, cycling
+through them before any repeat. The best matches are listed above the field;
+pick one to draw it. When nothing matches, the list offers the same query with
+one word dropped. The search lives in `src/search.js`.
+
 ## How a rally is drawn
 
 A rally is a list of shots in normalized court space (`x,y` between 0 and 1,
@@ -101,6 +115,7 @@ This only affects custom rallies. Bundle rallies use the dataset's explicit
 | ----------------------------- | ----------------------------------------------- |
 | `scripts/extract-rallies.mjs` | Build the `data/rallies.json` bundle            |
 | `src/dataLoader.js`           | MCP notation → rally; bundle + single-file load |
+| `src/search.js`               | Free-text search over the bundle                |
 | `src/rally.js`                | Rally data model + shot types                   |
 | `src/params.js`               | Palettes, defaults, control panel schema        |
 | `src/render.js`               | Draw a rally to the canvas                      |

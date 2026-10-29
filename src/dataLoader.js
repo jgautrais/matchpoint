@@ -2,7 +2,8 @@
 // renderer already understands. Two entry points, one output shape:
 //
 //   buildDataset(entries) — the curated data/rallies.json bundle → a
-//                           resamplable collection { pick(), size }.
+//                           resamplable collection { pick(), show(i),
+//                           setPool(indices), size }.
 //   createRally({ code, server, meta }) — one rally from typed form input.
 //
 // Court geometry is reconstructed deterministically from the code (lateral
@@ -54,12 +55,53 @@ const MISS = {
 
 // Wrap the committed rallies.json array in a collection whose pick() returns
 // a fresh random real rally. "New rally" in the UI just calls pick() again.
+//
+// pick() draws from the current pool — the whole bundle, or the search
+// results set with setPool(). It walks a shuffled copy of the pool so a small
+// pool (say 4 search results) shows each rally once before any repeats.
 export function buildDataset(entries) {
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new Error("rallies.json is empty or malformed.");
   }
-  const pick = () => rallyFromEntry(entries[Math.floor(Math.random() * entries.length)]);
-  return { pick, size: entries.length };
+  const all = entries.map((_, i) => i);
+  let pool = all;
+  let queue = [];
+  let last = -1; // index on screen, so a reshuffle never repeats it right away
+
+  const show = (i) => {
+    last = i;
+    return rallyFromEntry(entries[i]);
+  };
+  const pick = () => {
+    if (!queue.length) queue = shuffle(pool.filter((i) => i !== last || pool.length === 1));
+    return show(queue.pop());
+  };
+  // Restrict pick() to these entry indices; null goes back to the whole bundle.
+  const setPool = (indices) => {
+    pool = indices ?? all;
+    queue = [];
+  };
+
+  return {
+    pick,
+    show, // one specific entry, e.g. a clicked search result
+    setPool,
+    entries,
+    size: entries.length,
+    get poolSize() {
+      return pool.length;
+    },
+  };
+}
+
+// Fisher–Yates on a copy.
+function shuffle(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 // One bundle entry already carries player names, winner and a context label,
