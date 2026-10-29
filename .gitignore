@@ -5,3 +5,4 @@
 
 # Match Charting Project exports — fetched locally, too big to commit.
 data/charting-*.csv
+data/*.part

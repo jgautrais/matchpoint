@@ -2,19 +2,19 @@
 // exports into a small, committed bundle the browser can fetch.
 //
 //   node scripts/extract-rallies.mjs
-//     data/charting-*.csv   (inputs: men + women, all eras — git-ignored)
+//     data/charting-*-points-*.csv   (inputs: men + women, all eras — git-ignored)
 //   → data/rallies.json     (output, late-round match points)
 //
 // We keep ONLY match points (the single point that wins a match) from the late
-// rounds — quarterfinal, semifinal, final. Each CSV is ordered by match then
-// point number, so the LAST point of every match is its match-deciding point.
+// rounds — quarterfinal, semifinal, final: the point with the highest point
+// number in each match (rows within a match aren't always in point order).
 // Files are processed one at a time (a match never spans two files) so memory
 // stays bounded. We store the MCP rally code plus the metadata the poster needs
 // (including an inferred court surface); the renderer rebuilds court geometry
 // from the code at load time, so the bundle stays tiny.
 
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, resolve } from "node:path";
 
 import { countShots } from "../src/mcp.js"; // shared notation, so it can't drift
@@ -28,11 +28,14 @@ const MIN_RALLY_SHOTS = 4;
 // Only late-round matches: quarterfinal, semifinal, final.
 const KEEP_ROUNDS = new Set(["QF", "SF", "F"]);
 
-function main() {
+// Build the bundle from every points export in DATA_DIR and return the kept
+// rallies. Only the points files are read: the MCP repo also ships matches and
+// stats CSVs under the same charting- prefix, which have no rally codes.
+export function extract() {
   const files = readdirSync(DATA_DIR)
-    .filter((f) => /^charting-.*\.csv$/.test(f))
+    .filter((f) => /^charting-.*-points-.*\.csv$/.test(f))
     .sort();
-  if (!files.length) throw new Error(`No charting-*.csv files found in ${DATA_DIR}`);
+  if (!files.length) throw new Error(`No charting-*-points-*.csv files found in ${DATA_DIR}`);
   console.log(`Reading ${files.length} charting files`);
 
   let kept = [];
@@ -46,12 +49,12 @@ function main() {
   writeFileSync(OUTPUT, JSON.stringify(kept));
   console.log(`Wrote ${kept.length} match-point rallies to ${OUTPUT}`);
   printSummary(kept);
+  return kept;
 }
 
 // --- read -----------------------------------------------------------------
 
-// Parse the CSV into row objects keyed by header name. The file is ordered
-// by match then point number, which the scoring step relies on.
+// Parse the CSV into row objects keyed by header name.
 function readRows(path) {
   const text = readFileSync(path, "utf8");
   const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
@@ -66,18 +69,20 @@ function readRows(path) {
 
 // --- classify -------------------------------------------------------------
 
-// Walk the points in order and keep only each match's LAST point — the one
-// that wins the match — for late-round matches. Rows are ordered by match then
-// point number, so a point whose NEXT row belongs to a different match (or is
-// the very last row) is the match-deciding point. We drop early rounds and
-// rallies too short to read on the poster.
+// Keep only each match's LAST point — the one that wins the match — for
+// late-round matches. A match's rows are contiguous, but within a match they
+// are NOT always in point order (~10% of matches), so the final point is the
+// row with the highest Pt, not the last row. We drop early rounds and rallies
+// too short to read on the poster.
 function collectMatchPoints(rows) {
+  const finals = new Map(); // match_id -> row with the highest Pt
+  for (const row of rows) {
+    const best = finals.get(row.match_id);
+    if (!best || Number(row.Pt) > Number(best.Pt)) finals.set(row.match_id, row);
+  }
+
   const out = [];
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const next = rows[i + 1];
-    const sameMatch = next && next.match_id === row.match_id;
-    if (sameMatch) continue; // not the final point of its match
+  for (const row of finals.values()) {
 
     const { round } = parseMatchId(row.match_id);
     if (!KEEP_ROUNDS.has(round)) continue;
@@ -135,7 +140,7 @@ const CLAY_KEYWORDS = [
   "ROLAND GARROS", "MONTE CARLO", "MADRID", "ROME", "BARCELONA", "HAMBURG",
   "GSTAAD", "BASTAD", "KITZBUHEL", "MUNICH", "ESTORIL", "HOUSTON",
   "RIO DE JANEIRO", "BUENOS AIRES", "SANTIAGO", "CORDOBA", "MARRAKECH", "UMAG",
-  "GENEVA", "LYON", "BELGRADE", "BUCHAREST", "BANJA LUKA", "BARLETTA",
+  "GENEVA", "LYON", "BELGRADE", "BUCHAREST", "BANJA LUKA", "BARLETTA", "PARMA",
 ];
 const GRASS_KEYWORDS = [
   "WIMBLEDON", "HALLE", "QUEENS", "HERTOGENBOSCH", "EASTBOURNE", "STUTTGART",
@@ -233,4 +238,5 @@ function parseCsvLine(line) {
   return out;
 }
 
-main();
+// Run as a CLI only when invoked directly, so update-data.mjs can import it.
+if (import.meta.url === pathToFileURL(process.argv[1]).href) extract();

@@ -47,21 +47,34 @@ players, winner, tournament, year, round, and a context label.
 loads, which keeps the file small.
 
 `scripts/extract-rallies.mjs` builds the bundle from the raw MCP exports. It
-reads each `data/charting-*.csv` one at a time and keeps only the late-round
-match points, parsing the `match_id` for players, tournament, year, and round.
-The dataset has no surface column, so the script guesses the surface from the
-tournament name (clay and grass events are listed explicitly; everything else
-defaults to hard). The app then picks the matching palette when a rally loads.
+reads each `data/charting-*-points-*.csv` one at a time and keeps only the
+late-round match points (the highest-numbered point of each match, since rows
+aren't always in point order), parsing the `match_id` for players, tournament,
+year, and round. The dataset has no surface column, so the script guesses the
+surface from the tournament name (clay and grass events are listed explicitly;
+everything else defaults to hard). The app then picks the matching palette when
+a rally loads.
 
-To regenerate it, drop the MCP exports into `data/` and run:
+## Updating the data
+
+The MCP publishes new charted matches a few times a year, as "thru <date>"
+commits. To pull the latest release and rebuild the bundle:
 
 ```bash
-# grab charting-{m,w}-points-*.csv from the MCP repo, then:
-node scripts/extract-rallies.mjs
+node scripts/update-data.mjs
 ```
 
+It checks the latest upstream commit against `data/source.json` and stops if
+nothing changed (`--force` rebuilds anyway). Otherwise it downloads the six
+`charting-{m,w}-points-*.csv` exports pinned to that commit, runs the
+extractor, and prints what changed: rallies added and removed by year, and new
+tournaments that defaulted to hard. Add any clay or grass event from that list
+to the keyword lists in `extract-rallies.mjs`, rerun
+`node scripts/extract-rallies.mjs`, then commit `data/rallies.json` and
+`data/source.json`.
+
 The CSVs are git-ignored and stay out of the Docker image. Only the small
-bundle is committed.
+bundle and the source commit are committed.
 
 ## Custom rally
 
