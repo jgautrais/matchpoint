@@ -16,3 +16,6 @@ README.md
 
 # Match Charting Project exports — fetched locally, never served.
 data/charting-*.csv
+
+# Local scripts/build.mjs output — the image builds its own.
+dist

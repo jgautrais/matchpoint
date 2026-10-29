@@ -11,6 +11,13 @@ real charted point, not generated — the only randomness is which one you get.
 
 No build step. The app is plain HTML, CSS, and ES modules.
 
+The production image adds one cache-busting pass, `scripts/build.mjs`. It
+renames `style.css` and the `src/` folder by content hash
+(`style.<hash>.css`, `src.<hash>/`) and points `index.html` at them. nginx
+caches those for a year and makes everything else (`index.html`,
+`rallies.json`) revalidate, so a deploy is picked up on the next load, even
+behind Cloudflare.
+
 To match production (nginx behind a local Traefik), use Docker. The repo is
 bind-mounted, so edits show up on refresh:
 

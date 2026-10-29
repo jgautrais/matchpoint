@@ -6,3 +6,6 @@
 # Match Charting Project exports — fetched locally, too big to commit.
 data/charting-*.csv
 data/*.part
+
+# scripts/build.mjs output (built inside the Docker image).
+dist/
