@@ -26,6 +26,8 @@
                 if (w) document.documentElement.style.setProperty("--sidebar-w", w + "px");
             } catch (e) {}
         </script>
+        <!-- Rybbit analytics, proxied first-party via Traefik (/a/* -> tracking backend) -->
+        <script src="/a/script.js?siteId=8afb26fce39b" defer></script>
     </head>
     <body>
         <main class="app">
