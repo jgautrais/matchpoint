@@ -97,6 +97,18 @@ to the keyword lists in `extract-rallies.mjs`, rerun
 The CSVs are git-ignored and stay out of the Docker image. Only the small
 bundle and the source commit are committed.
 
+### Automatic refresh
+
+A scheduled CI job runs this check every night (02:40 UTC) and can also be
+started by hand. When the MCP has published something new, it rebuilds the
+bundle and force-pushes a single commit to the `data/mcp-update` branch, then
+opens a pull request (or updates the open one) with a French summary: the new
+tournaments defaulted to hard (a checklist), the rallies added and removed by
+year, and the upstream commit. Review those surfaces before merging: add the
+missing clay or grass keywords to `extract-rallies.mjs`, rerun it and push to
+the same branch. Merging does not deploy; run the deploy workflow by hand
+afterwards.
+
 ## Custom rally
 
 The **Custom rally…** button lets you draw any point from its Match Charting
