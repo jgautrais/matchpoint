@@ -4,6 +4,8 @@
 //
 //   node scripts/update-data.mjs           (no-op if already on the latest commit)
 //   node scripts/update-data.mjs --force   (re-download and rebuild anyway)
+//   node scripts/update-data.mjs --summary notes.md
+//                                          (also write the changes as markdown)
 //
 // Steps: look up the latest upstream commit, compare it to data/source.json,
 // download the six points exports pinned to that commit, rebuild
@@ -31,6 +33,9 @@ const POINTS_FILES = ["m", "w"].flatMap((g) =>
 
 async function main() {
   const force = process.argv.includes("--force");
+  const summaryAt = process.argv.indexOf("--summary");
+  const summaryPath = summaryAt > -1 ? process.argv[summaryAt + 1] : null;
+  if (summaryAt > -1 && !summaryPath) throw new Error("--summary needs a file path");
 
   const latest = await latestCommit();
   const current = readJson(SOURCE);
@@ -45,7 +50,8 @@ async function main() {
 
   const before = readJson(BUNDLE) ?? [];
   const after = extract();
-  printDiff(before, after);
+  const diff = printDiff(before, after);
+  if (summaryPath) writeFileSync(summaryPath, markdownSummary(latest, before, after, diff));
 
   writeFileSync(SOURCE, JSON.stringify(latest, null, 2) + "\n");
   console.log(`\nRecorded ${latest.sha.slice(0, 7)} in ${SOURCE}`);
@@ -106,6 +112,40 @@ function printDiff(before, after) {
     console.log("\nNew tournaments defaulted to hard — check the surface:");
     for (const t of newHard.sort()) console.log(`  ${t}`);
   }
+  return { added, removed, newHard: newHard.sort() };
+}
+
+// The same report as markdown, in French, for the pull request body.
+function markdownSummary(latest, before, after, { added, removed, newHard }) {
+  const byYear = (rows) =>
+    Object.entries(countBy(rows, "year")).map(([y, n]) => `- ${y} : ${n}`).join("\n") || "- aucun";
+  const lines = [
+    "## Tournois à vérifier",
+    "",
+    newHard.length
+      ? "Ces nouveaux tournois sont classés « hard » par défaut. Pour un tournoi sur terre battue ou sur gazon, ajoutez ses mots-clés `clay` ou `grass` dans `scripts/extract-rallies.mjs`, puis relancez `node scripts/extract-rallies.mjs` et commitez `data/rallies.json`."
+      : "Aucun nouveau tournoi classé « hard » par défaut.",
+    "",
+    ...newHard.map((t) => `- [ ] ${t}`),
+    ...(newHard.length ? [""] : []),
+    "## Rallies",
+    "",
+    `Total : ${before.length} → ${after.length} (+${added.length} / -${removed.length}).`,
+    "",
+    "Ajoutés par année :",
+    byYear(added),
+    "",
+    "Retirés par année :",
+    byYear(removed),
+    "",
+    "## Publication amont",
+    "",
+    `[\`${latest.sha.slice(0, 7)}\` « ${latest.message} »](https://github.com/${REPO}/commit/${latest.sha}) (${latest.date})`,
+    "",
+    `SHA complet : \`${latest.sha}\``,
+    "",
+  ];
+  return lines.join("\n");
 }
 
 function countBy(rows, field) {
