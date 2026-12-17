@@ -40,9 +40,10 @@ export function extract() {
 
   let kept = [];
   for (const file of files) {
-    const rows = readRows(resolve(DATA_DIR, file)); // one file at a time
+    const counter = { rows: 0 };
+    const rows = readRows(resolve(DATA_DIR, file), counter); // one file at a time
     const points = collectMatchPoints(rows).map(toBundleEntry);
-    console.log(`  ${file}: ${rows.length} points -> ${points.length} kept`);
+    console.log(`  ${file}: ${counter.rows} points -> ${points.length} kept`);
     kept = kept.concat(points);
   }
 
@@ -54,17 +55,29 @@ export function extract() {
 
 // --- read -----------------------------------------------------------------
 
-// Parse the CSV into row objects keyed by header name.
-function readRows(path) {
+// Parse the CSV into row objects keyed by header name, one at a time (a
+// generator, so the whole file is never held as row objects: that needs
+// over 1 GB of heap on the largest exports). `counter.rows` counts the rows.
+function* readRows(path, counter) {
   const text = readFileSync(path, "utf8");
-  const lines = text.split(/\r?\n/).filter((l) => l.length > 0);
-  const header = parseCsvLine(lines.shift());
-  return lines.map((line) => {
+  let pos = 0;
+  let header = null;
+  while (pos < text.length) {
+    let end = text.indexOf("\n", pos);
+    if (end === -1) end = text.length;
+    const line = text.slice(pos, end).replace(/\r$/, "");
+    pos = end + 1;
+    if (!line) continue;
     const cells = parseCsvLine(line);
+    if (!header) {
+      header = cells;
+      continue;
+    }
     const row = {};
     header.forEach((name, i) => (row[name] = cells[i] ?? ""));
-    return row;
-  });
+    counter.rows++;
+    yield row;
+  }
 }
 
 // --- classify -------------------------------------------------------------
